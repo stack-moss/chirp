@@ -155,6 +155,10 @@ details p b{color:var(--ink)}
 .ctags{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 .ctags:empty{display:none}
 .ctags span{font-size:13px;font-weight:600;padding:3px 11px;border-radius:999px;border:1px solid var(--line)}
+#diagLabel{display:flex;align-items:center;gap:9px;margin:12px 0 0;cursor:pointer}
+#diagLabel input{width:20px;height:20px;min-height:0;margin:0;padding:0;accent-color:var(--focus)}
+#diagActions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+#diagStatus{overflow-wrap:anywhere}
 #log{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0;font-size:12px;color:var(--mute);max-height:320px;overflow:auto}
 footer{text-align:center;font-size:12px;color:var(--mute);padding:16px}
 @media(max-width:360px){summary{gap:7px;font-size:14px}summary .state{font-size:12px}.tools,.card{padding-left:12px;padding-right:12px}.tip{font-size:13px}.pair strong{font-size:11px}}
@@ -188,7 +192,7 @@ footer{text-align:center;font-size:12px;color:var(--mute);padding:16px}
 
   <details>
     <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.1"/></svg>How to use</summary>
-    <p><b>Set up</b><br>Use v23 on both devices over HTTPS. Earlier versions cannot exchange readings with v23. Use the same pitch, disconnect headphones, turn up media volume and allow microphone access.</p>
+    <p><b>Set up</b><br>Use v24 on both devices over HTTPS. The chirp protocol is unchanged from v23. Use the same pitch, disconnect headphones, turn up media volume and allow microphone access.</p>
     <p><b>Position</b><br>One device at each point, speaker ends (usually the bottom edges) facing each other with a clear path between them. Keep both still.</p>
     <p><b>Measure</b><br>Tap Listen on device B and Measure on device A, in either order. A keeps trying for up to a minute. Once both are active, a reading takes about four seconds and shows on both devices.</p>
     <p><b>Read the result</b><br>The ± figure shows how closely the readings agreed. Echoes can give consistent errors. Check important distances with a tape.</p>
@@ -198,6 +202,10 @@ footer{text-align:center;font-size:12px;color:var(--mute);padding:16px}
 
   <details>
     <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13"/></svg>Activity log<span class="state"><button class="link" id="logCopy" style="min-height:0;padding:0">Copy</button></span></summary>
+    <label id="diagLabel"><input type="checkbox" id="diagEnabled"> Record diagnostic audio</label>
+    <p>Records microphone audio (including nearby conversations) only while the mic is on. Kept in this tab, not uploaded. Enable on both devices before testing; stop listening before exporting.</p>
+    <p id="diagStatus" role="status" aria-live="polite">No diagnostic recordings.</p>
+    <div id="diagActions"><button class="btn" id="diagExport" disabled>Export diagnostics</button><button class="link" id="diagClear" disabled>Clear</button></div>
     <pre id="log"></pre>
   </details>
 </section>
@@ -807,7 +815,7 @@ const DSP = (() => {
 
 <script>
 {
-const VERSION = 'v23 · 20 Dec 2026';   // bump on every release
+const VERSION = 'v24 · 20 Dec 2026';   // bump on every release
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'Chirp Distance ' + VERSION;
 let ctx = null, sr, phone = null, wake = null, stream = null, starting = null;
@@ -879,7 +887,108 @@ function removeRows(list){
 }
 $('mode').value = st.mode; $('temp').value = st.T; $('prec').value = st.prec;
 
-const log = s => { const el = $('log'); el.textContent = (new Date().toLocaleTimeString() + '  ' + s + '\n' + el.textContent).slice(0, 6000); };
+// Diagnostics use the exact Float32 samples already delivered to the decoder.
+const DIAG_BYTES = 48 * 1024 * 1024, DIAG_SESSIONS = 12, DIAG_EVENTS = 10000;
+const diag = {sessions:[], active:null, bytes:0, limited:false, lastUI:0, exporting:false};
+function diagUI(message) {
+  const n=diag.sessions.length, sec=diag.sessions.reduce((a,r)=>a+r.frames/r.rate,0);
+  $('diagEnabled').disabled=!!ctx || busy || !!starting || diag.exporting;
+  $('diagExport').disabled=!n || !!ctx || busy || !!starting || diag.exporting;
+  $('diagClear').disabled=!n || !!ctx || busy || !!starting || diag.exporting;
+  $('diagStatus').textContent=message || (n ? (diag.active && !diag.limited ? 'Recording · ' : 'Saved in this tab · ') + n + ' session'+(n===1?'':'s')+' · '+sec.toFixed(1)+' s'+(diag.limited?' · limit reached, audio capture stopped. Export or clear.':'') : 'No diagnostic recordings.');
+}
+function diagStart(c,cfg,kind,track) {
+  if (!$('diagEnabled').checked || diag.limited) return;
+  if(diag.sessions.length>=DIAG_SESSIONS || diag.bytes>=DIAG_BYTES){diag.limited=true;diagUI();return;}
+  const r={id:diag.sessions.length+1,role:kind,rate:c.sampleRate,frames:0,firstFrame:null,
+    startUTC:new Date().toISOString(),startPerformanceMs:performance.now(),startContextTime:c.currentTime,timeOriginMs:performance.timeOrigin,
+    endUTC:null,stopReason:null,parts:[],gaps:[],events:[],omittedEvents:0,truncated:false,
+    settings:{pitch:st.mode,temperatureC:st.T,position:st.prec,calibration:JSON.parse(JSON.stringify(st.pts)),
+      constraints:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1},
+      capture:Object.fromEntries(Object.entries(cfg||{}).filter(([k])=>!['deviceId','groupId'].includes(k))),
+      contextSampleRate:c.sampleRate,baseLatency:c.baseLatency??null,outputLatency:c.outputLatency??null,
+      microphoneLabel:track?.label||null},
+    device:{userAgent:navigator.userAgent,platform:navigator.platform,language:navigator.language}};
+  diag.sessions.push(r);diag.active=r;
+  // Android Chromium may expose a more useful device model through Client Hints.
+  try { navigator.userAgentData?.getHighEntropyValues?.(['model','platformVersion','fullVersionList']).then(v=>{r.device.clientHints=v;}).catch(()=>{}); } catch {}
+  diagEvent('capture-start',{role:kind});diagUI();
+}
+function diagEvent(type,data) {
+  const r=diag.active;if(!r)return;
+  if(r.events.length>=DIAG_EVENTS){r.omittedEvents++;return;}
+  r.events.push({utc:new Date().toISOString(),performanceMs:performance.now(),
+    contextFrame:ctx?Math.round(ctx.currentTime*r.rate):null,
+    inputEndFrame:r.firstFrame===null?null:r.firstFrame+r.frames,type,data});
+}
+function diagChunk(f,d) {
+  const r=diag.active;if(!r||diag.limited||!d.length)return;
+  if(r.firstFrame===null)r.firstFrame=f;
+  const expected=r.firstFrame+r.frames, gap=Math.max(0,f-expected), skip=Math.max(0,expected-f);
+  let avail=Math.floor((DIAG_BYTES-diag.bytes)/4);
+  if(gap){const n=Math.min(gap,avail);r.gaps.push({frame:expected,missingSamples:gap,paddedSamples:n});
+    // Missing worklet frames are zero-filled, preserving the absolute frame mapping.
+    r.parts.push(new Float32Array(n));r.frames+=n;diag.bytes+=4*n;avail-=n;}
+  const needed=Math.max(0,d.length-skip), count=Math.min(needed,avail);
+  if(count){r.parts.push(d.slice(skip,skip+count));r.frames+=count;diag.bytes+=4*count;}
+  if(count<needed || diag.bytes>=DIAG_BYTES){
+    r.truncated=true;diag.limited=true;diagEvent('capture-limit',{maxBytes:DIAG_BYTES});diagUI();
+  } else if(performance.now()-diag.lastUI>1000){diag.lastUI=performance.now();diagUI();}
+}
+function diagStop(reason) {
+  const r=diag.active;if(!r)return;
+  diagEvent('capture-stop',{reason:reason||'Microphone off'});
+  r.endUTC=new Date().toISOString();r.stopReason=reason||'Microphone off';diag.active=null;diagUI();
+}
+const log = s => { const el = $('log'); el.textContent = (new Date().toLocaleTimeString() + '  ' + s + '\n' + el.textContent).slice(0, 6000); diagEvent('log',s); };
+
+// Standard mono IEEE-float WAV, with a fact chunk. No lossy compression or resampling.
+const diagLE = new Uint8Array(new Uint16Array([1]).buffer)[0]===1;
+function wavParts(r) {
+  const h=new Uint8Array(56),v=new DataView(h.buffer),ascii=(p,t)=>{for(let i=0;i<t.length;i++)h[p+i]=t.charCodeAt(i);};
+  ascii(0,'RIFF');v.setUint32(4,48+r.frames*4,true);ascii(8,'WAVE');
+  ascii(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,3,true);v.setUint16(22,1,true);
+  v.setUint32(24,r.rate,true);v.setUint32(28,r.rate*4,true);v.setUint16(32,4,true);v.setUint16(34,32,true);
+  ascii(36,'fact');v.setUint32(40,4,true);v.setUint32(44,r.frames,true);
+  ascii(48,'data');v.setUint32(52,r.frames*4,true);
+  return [h,...r.parts.map(p=>{if(diagLE)return new Uint8Array(p.buffer,p.byteOffset,p.byteLength);
+    const b=new Uint8Array(p.length*4),dv=new DataView(b.buffer);for(let i=0;i<p.length;i++)dv.setFloat32(i*4,p[i],true);return b;})];
+}
+// Small dependency-free ZIP writer (stored entries, CRC-32). Export only with mic off.
+function diagZip(entries) {
+  const enc=new TextEncoder(), table=new Uint32Array(256);
+  for(let i=0;i<256;i++){let c=i;for(let j=0;j<8;j++)c=(c&1)?0xedb88320^(c>>>1):c>>>1;table[i]=c>>>0;}
+  const blocks=[],central=[];let off=0,centralSize=0;
+  const head=n=>{const b=new Uint8Array(n),v=new DataView(b.buffer);return {b,u16:(p,x)=>v.setUint16(p,x,true),u32:(p,x)=>v.setUint32(p,x,true)};};
+  const dt=new Date(),time=(dt.getHours()<<11)|(dt.getMinutes()<<5)|(dt.getSeconds()>>1),date=((Math.max(1980,dt.getFullYear())-1980)<<9)|((dt.getMonth()+1)<<5)|dt.getDate();
+  for(const e of entries){
+    const name=enc.encode(e.name);let size=0,crc=0xffffffff;
+    for(const p of e.parts){size+=p.byteLength;for(let i=0;i<p.length;i++)crc=table[(crc^p[i])&255]^(crc>>>8);}crc=(crc^0xffffffff)>>>0;
+    const l=head(30);l.u32(0,0x04034b50);l.u16(4,20);l.u16(6,0x800);l.u16(10,time);l.u16(12,date);l.u32(14,crc);l.u32(18,size);l.u32(22,size);l.u16(26,name.length);
+    const c=head(46);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(12,time);c.u16(14,date);c.u32(16,crc);c.u32(20,size);c.u32(24,size);c.u16(28,name.length);c.u32(42,off);
+    blocks.push(l.b,name);for(const p of e.parts)blocks.push(p);
+    central.push(c.b,name);centralSize+=46+name.length;off+=30+name.length+size;
+  }
+  const end=head(22);end.u32(0,0x06054b50);end.u16(8,entries.length);end.u16(10,entries.length);end.u32(12,centralSize);end.u32(16,off);
+  return new Blob([...blocks,...central,end.b],{type:'application/zip'});
+}
+function diagBundle() {
+  const enc=new TextEncoder(), entries=[], sessions=[];
+  const txt=(name,value)=>entries.push({name,parts:[enc.encode(value)]});
+  const activity=[VERSION,'Diagnostic events in chronological order within each microphone session.'];
+  for(const r of diag.sessions){
+    const {parts,...meta}=r,filename='mic-'+String(r.id).padStart(2,'0')+'-'+r.role+'.wav';
+    meta.wav=filename;meta.durationSeconds=r.frames/r.rate;
+    entries.push({name:filename,parts:wavParts(r)});sessions.push(meta);
+    activity.push('\nSession '+r.id+' · '+r.role+' · '+r.startUTC+' · '+r.rate+' Hz');
+    for(const e of r.events)activity.push(e.utc+'  frame '+(e.contextFrame??'-')+'  '+e.type+'  '+(typeof e.data==='string'?e.data:JSON.stringify(e.data)));
+    if(r.omittedEvents)activity.push('Events omitted: '+r.omittedEvents);
+  }
+  txt('activity-log.txt',activity.join('\n'));
+  txt('diagnostics.json',JSON.stringify({version:VERSION,exportUTC:new Date().toISOString(),audioFormat:'mono IEEE Float32 LE WAV; browser-delivered decoder input',frameMapping:'WAV sample i corresponds to firstFrame+i in that audio context. Gaps are zero-padded. Context frame in events is the clock when handled, not the exact detected chirp onset. Input is captured in complete worklet blocks; trailing partial blocks may be absent.',limited:diag.limited,sessions},null,2));
+  return diagZip(entries);
+}
+
 const temp = () => st.T;                                            // last valid temperature entered
 // Whole-field numbers only: '10xyz' is not 10. A comma works as the decimal point.
 const num = s => { s = String(s).trim().replace(',', '.'); return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : NaN; };
@@ -920,6 +1029,7 @@ function render(statusText) {
   $('calAdd').disabled = busy || measuring || !cur || calSaved || $('dist').className==='word' || !!cur.dropped || !!cur.lost || cur.src!=='';
   a.setAttribute('aria-pressed', measuring); b.setAttribute('aria-pressed', listening);
   $('bar').className = measuring ? 'run' : '';
+  diagUI();
   tip(listening ? 'Keep this page open while listening.' : measuring ? 'Keep both devices still.' : role === 'A' && hist.length ? 'Leave device B listening to measure again.' : 'Use a clear sound path and keep both devices still.');
 }
 
@@ -972,7 +1082,7 @@ registerProcessor('cap',C)`;
 let gen = 0;                 // bumped whenever audio is switched off; a start that began earlier gives up
 const CANCELLED = new Error('cancelled');
 let pend = null;             // microphone stream and audio context of a start still in progress
-function audioOn() {
+function audioOn(kind) {
   if (ctx) return Promise.resolve(true);
   if (starting) return starting;
   busy = true; render();
@@ -997,8 +1107,13 @@ function audioOn() {
     c.createMediaStreamSource(my.stream).connect(node); node.connect(mute).connect(c.destination);
     await step(c.resume());
     alive();
-    stream=my.stream;ctx = c; sr = c.sampleRate; newPhone(); lastChunk = Date.now(); pend = null;
-    node.port.onmessage = e => { lastChunk = Date.now(); if (phone && ctx === c) phone.onAudio(e.data.f, e.data.d); };
+    stream=my.stream;ctx = c; sr = c.sampleRate;
+    try { diagStart(c,cfg,kind,track); } catch(e) { diag.active=null;diag.limited=true;diagUI('Diagnostic recording could not start.'); }
+    newPhone(); if(diag.active)diag.active.settings.pitch=st.mode; lastChunk = Date.now(); pend = null;
+    node.port.onmessage = e => { lastChunk = Date.now(); if (phone && ctx === c) {
+      if(diag.active&&!diag.limited)try{diagChunk(e.data.f,e.data.d);}catch(x){diag.active.truncated=true;diag.limited=true;diagEvent('capture-error',String(x));diagUI();}
+      phone.onAudio(e.data.f, e.data.d);
+    } };
     c.onstatechange = () => { if (ctx === c && c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {}); };
     keepAwake();
     log(`Microphone on (${sr} Hz, ${st.mode} pitch).`);
@@ -1006,7 +1121,7 @@ function audioOn() {
   })().catch(e => {
     try { my.stream && my.stream.getTracks().forEach(t => t.stop()); } catch (x) {}
     try { c && c.close().catch(() => {}); } catch (x) {}
-    if (stream === my.stream) stream = null;
+    if (stream === my.stream) { stream = null; diagStop('Microphone start failed'); }
     if (pend === my) pend = null;
     if (g!==gen || e === CANCELLED) { log('Microphone start cancelled.'); return false; }   // whoever cancelled has already reset the screen
     cur=null;lastX=null;show({ label: 'Microphone', word: 'Unavailable', warn: true, sub: e.name === 'NotAllowedError' ? 'Allow microphone access in your browser, then try again.'
@@ -1043,7 +1158,7 @@ function audioOff(why) {
   measuring = false; listening = false; testing = false;
   $('aCard').hidden = lastA == null;
   if (why) settle(why);
-  render(); log('Microphone off.');
+  render(); log('Microphone off.'); diagStop(why);
 }
 
 // After a measurement or test, turn the mic off unless this device is listening, once our last sound has finished.
@@ -1083,10 +1198,12 @@ const io = {
     if (!ctx || t < ctx.currentTime + 0.003) return null;
     const b = ctx.createBuffer(1, buf.length, sr); b.getChannelData(0).set(buf);
     const s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start(t);
+    diagEvent('playback',{scheduledFrame:F,sampleCount:buf.length,pitch:st.mode});
     return F;
   },
   event(type, d) {
     if (type === 'log') return log(d);
+    diagEvent(type,d??null);
     if(type==='echo'){if(Date.now()-(io.lastEcho||0)>1500){log('Competing sound paths. Skipping uncertain timing.');io.lastEcho=Date.now();}tip('Possible echo. Move clear of walls and keep a clear path between devices.');return;}
     if (type === 'test') {
       if(!testing)return;
@@ -1235,9 +1352,10 @@ $('measureBtn').onclick = async () => {
   captureFit=null; measuring = true; role = 'A'; $('aCard').hidden = true; lastA = null; cur = null; lastX = null; render();
   show({ label: 'Device A', word: 'Starting', sub: 'Turning the microphone on…' });
   const g = gen;
-  if (!(await audioOn())) { if (g === gen) { measuring = false; render(); } return; }
+  if (!(await audioOn('A'))) { if (g === gen) { measuring = false; render(); } return; }
   if (g !== gen || !measuring) { offWhenDone(); return; }    // cancelled while the microphone was starting
   captureFit=calFit();
+  diagEvent('role',{role:'A',action:'measure'});
   if (!phone.measure()) { measuring = false; render(); log('Busy replying; try again in a moment.'); offWhenDone(); return; }
   render();
 };
@@ -1249,8 +1367,9 @@ $('listenBtn').onclick = async () => {
   cur=null;lastX=null;lastA=null;$('aCard').hidden=true;
   if (!ctx) show({ label: 'Device B', word: 'Starting', sub: 'Turning the microphone on…' });
   const g = gen;
-  if (!(await audioOn()) || g !== gen) return;
+  if (!(await audioOn('B')) || g !== gen) return;
   $('aCard').hidden = true; lastA = null; cur = null; lastX = null;
+  diagEvent('role',{role:'B',action:'listen'});
   listening = true; role = 'B'; phone.answer = true; lastActivity = Date.now(); render();
   show({ label: 'Device B', word: 'Listening', sub: 'Tap Measure on device A. This device replies by itself.' });
 };
@@ -1262,7 +1381,8 @@ $('testBtn').onclick = async () => {
   const wasOn = !!ctx;
   clearTimeout(offTimer);
   const g = gen;
-  if (!(await audioOn()) || g !== gen) return;
+  if (!(await audioOn('test')) || g !== gen) return;
+  diagEvent('role',{role:'test',action:'self-test'});
   testing = true; render(); $('testOut').textContent = 'Listening for itself…';
   const fail = msg => { if (!testing) return; testing = false; $('testOut').textContent = msg; log('Self-test: ' + msg); render(); offWhenDone(); };
   playTimer=setTimeout(() => { if (!testing || g!==gen) return; if (!(phone && phone.selfTest())) fail("Couldn't play the test chirp."); }, wasOn ? 0 : 300);
@@ -1333,6 +1453,27 @@ $('clearBtn').onclick = () => {
   // Confirm only clears the list that was on screen at the first tap; a reading arriving in between re-arms it.
   if (Date.now() - clearArm > 3000 || clearKey !== histKey()) { clearArm = Date.now(); clearKey = histKey(); $('clearBtn').textContent = 'Tap to confirm'; setTimeout(() => { $('clearBtn').textContent = 'Clear'; }, 3000); return; }
   removeRows(hist);hist=rows().slice(0,100);noteStore(!pendingRows.size,'history');renderHist(); render(); $('clearBtn').textContent = 'Clear'; clearArm = 0;
+};
+$('diagEnabled').onchange=()=>diagUI();
+$('diagClear').onclick=()=>{
+  if(ctx||busy||starting||diag.exporting||!diag.sessions.length)return;
+  if(!confirm('Clear all diagnostic recordings from this tab?'))return;
+  diag.sessions=[];diag.bytes=0;diag.limited=false;diagUI();
+};
+$('diagExport').onclick=()=>{
+  if(ctx||busy||starting||diag.exporting||!diag.sessions.length)return;
+  diag.exporting=true;diagUI('Preparing diagnostic ZIP…');
+  // Defer the export so the status can paint first.
+  setTimeout(()=>{
+    let url;
+    try{
+      const blob=diagBundle(), roles=[...new Set(diag.sessions.map(r=>r.role))].join('-');
+      const name='Chirp-v24-'+roles+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.zip';
+      url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+      diag.exporting=false;diagUI('Download requested: '+name+' · recordings retained until cleared or tab closed.');
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    }catch(e){if(url)URL.revokeObjectURL(url);diag.exporting=false;diagUI('Export failed: '+e.message+' · recordings retained.');}
+  },50);
 };
 $('logCopy').onclick = async e => {
   e.preventDefault(); e.stopPropagation();
