@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chirp Distance</title>
+<title>Chirp Distance v25.1</title>
 <meta name="description" content="Measures the distance between two devices by timing sound chirps in both directions.">
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#f4f6f9">
 <meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0c1421">
@@ -160,7 +160,7 @@ details p b{color:var(--ink)}
 #diagActions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
 #diagStatus{overflow-wrap:anywhere}
 #log{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0;font-size:12px;color:var(--mute);max-height:320px;overflow:auto}
-footer{text-align:center;font-size:12px;color:var(--mute);padding:16px}
+footer{white-space:pre-line;text-align:center;font-size:12px;color:var(--mute);padding:16px}
 @media(max-width:360px){summary{gap:7px;font-size:14px}summary .state{font-size:12px}.tools,.card{padding-left:12px;padding-right:12px}.tip{font-size:13px}.pair strong{font-size:11px}}
 @media(max-height:670px){main{padding-top:9px}header{margin-bottom:10px}.pair button{min-height:82px;padding:12px 6px}.tip{margin:12px 0}summary{min-height:50px}}
 </style>
@@ -192,7 +192,7 @@ footer{text-align:center;font-size:12px;color:var(--mute);padding:16px}
 
   <details>
     <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.1"/></svg>How to use</summary>
-    <p><b>Set up</b><br>Use v25 on both devices over HTTPS. Earlier versions use a different reply format. Use the same pitch, disconnect headphones, turn up media volume and allow microphone access.</p>
+    <p><b>Set up</b><br>Use the same build on both devices over HTTPS. Check the version and build time at the bottom of each page. Use the same pitch, disconnect headphones, turn up media volume and allow microphone access.</p>
     <p><b>Position</b><br>One device at each point, speaker ends (usually the bottom edges) facing each other with a clear path between them. Keep both still.</p>
     <p><b>Measure</b><br>Tap Listen on device B and Measure on device A, in either order. A keeps trying for up to a minute. Two complete readings must agree for a normal result. Missed replies take longer. Keep both devices still until the distance appears.</p>
     <p><b>Read the result</b><br>Variation is half the spread of the readings, rounded to at least 1 mm. With four or more readings the most distant one from the median is excluded from that spread. Echoes can give consistent errors. Check important distances with a tape.</p>
@@ -900,9 +900,12 @@ const DSP = (() => {
 
 <script>
 {
-const VERSION = 'v25 · 20 Dec 2026';   // bump on every release
+const RELEASE = 'v25.1';
+const BUILD_UTC = '2026-12-20T19:35:53Z';
+const BUILD_ID = BUILD_UTC.replace(/[-:]/g,'').replace('T','-');
+const VERSION = RELEASE + ' · Built 20 Dec 2026 · 19:35:53 UTC';
 const $ = id => document.getElementById(id);
-$('ver').textContent = 'Chirp Distance ' + VERSION;
+$('ver').textContent = 'Chirp Distance ' + VERSION.replace(' · Built','\nBuilt');
 let ctx = null, sr, phone = null, wake = null, stream = null, starting = null;
 let measuring = false, listening = false, testing = false, lastActivity = 0;
 let lastA = null;          // manual fallback: {dA, mode, T} captured when the measurement finished
@@ -1069,7 +1072,7 @@ function diagBundle() {
     if(r.omittedEvents)activity.push('Events omitted: '+r.omittedEvents);
   }
   txt('activity-log.txt',activity.join('\n'));
-  txt('diagnostics.json',JSON.stringify({version:VERSION,exportUTC:new Date().toISOString(),audioFormat:'mono IEEE Float32 LE WAV; browser-delivered decoder input',frameMapping:'WAV sample i corresponds to firstFrame+i in that audio context. Gaps are zero-padded. Context frame in events is the clock when handled, not the exact detected chirp onset. Input is captured in complete worklet blocks; trailing partial blocks may be absent.',limited:diag.limited,sessions},null,2));
+  txt('diagnostics.json',JSON.stringify({version:VERSION,buildUTC:BUILD_UTC,exportUTC:new Date().toISOString(),audioFormat:'mono IEEE Float32 LE WAV; browser-delivered decoder input',frameMapping:'WAV sample i corresponds to firstFrame+i in that audio context. Gaps are zero-padded. Context frame in events is the clock when handled, not the exact detected chirp onset. Input is captured in complete worklet blocks; trailing partial blocks may be absent.',limited:diag.limited,sessions},null,2));
   return diagZip(entries);
 }
 
@@ -1553,7 +1556,7 @@ $('diagExport').onclick=()=>{
     let url;
     try{
       const blob=diagBundle(), roles=[...new Set(diag.sessions.map(r=>r.role))].join('-');
-      const name='Chirp-v25-'+roles+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.zip';
+      const name='Chirp-'+RELEASE+'-build-'+BUILD_ID+'-'+roles+'-export-'+new Date().toISOString().replace(/[:.]/g,'-')+'.zip';
       url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
       diag.exporting=false;diagUI('Download requested: '+name+' · recordings retained until cleared or tab closed.');
       setTimeout(()=>URL.revokeObjectURL(url),60000);
