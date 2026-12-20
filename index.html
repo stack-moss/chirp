@@ -199,7 +199,7 @@ footer{white-space:pre-line;text-align:center;font-size:12px;color:var(--mute);p
     <p><b>Position</b><br>One device at each point, speaker ends (usually the bottom edges) facing each other with a clear path between them. Keep both still.</p>
     <p><b>Measure</b><br>Tap Listen on device B and Measure on device A, in either order. A keeps trying for up to a minute. Two complete readings must agree for a normal result. Missed replies take longer. Keep both devices still until the distance appears.</p>
     <p><b>Read the result</b><br>Variation is half the spread of the readings, rounded to at least 1 mm. With four or more readings the most distant one from the median is excluded from that spread. Echoes can give consistent errors. Check important distances with a tape.</p>
-    <p><b>Repeat or finish</b><br>Leave B listening and tap Measure again. Tap Stop on B when finished. Listening also stops when you leave the page or after ten idle minutes.</p>
+    <p><b>Repeat or finish</b><br>Leave B listening and tap Measure again. To swap roles after a reading, tap Listen on the old A and Measure on the old B. Tap Stop on the listening device when finished. Listening also stops when you leave the page or after ten idle minutes.</p>
     <p><b>Readings</b><br>Each device keeps its last 100 results in this browser. Copy all includes dates and times. Changing calibration doesn't alter saved readings.</p>
   </details>
 
@@ -428,11 +428,14 @@ const DSP = (() => {
       this.side = new Float32Array(lbMax + 1);
       for (let o = 0; o <= lbMax; o++) this.side[o] = L - o >= 0 ? ac[L - o] / p0 : 0;
     }
-    // Exclude the known loud local payload from peak search and echo tests.
+    // Exclude a verified payload from peak search and echo tests.
     // Correlation still uses the original recorded samples.
-    maskLocal(f,len) {
+    maskPayload(f,len) {
       this.maskFrom=Math.round(f+.018*this.sr);
       this.maskUntil=Math.round(f+len+.040*this.sr);
+      // Data sweeps can have triggered the duplicate filter before decoding
+      // finished. They must not suppress the following timing chirp.
+      this.recent=this.recent.filter(t=>t<this.maskFrom || t>this.maskUntil);
     }
     push(frame, data) {
       const R = this.R, m = R - 1, out = [];
@@ -566,6 +569,8 @@ const DSP = (() => {
       this.silenceStart = null;
       this.interruptions = [];
       this.lenReply = this.dataAt + (3 + NPAY) * this.step;
+      this.resultSpacing = this.lenReply + .17 * sr;
+      this.listenFrom = this.quietUntil = 0;
       this.ownQ = []; this.blanks = []; this.decQ = [];
       this.pending = null; this.meas = null;
       this.prevDB = null;
@@ -601,15 +606,37 @@ const DSP = (() => {
       const pay = bind(encodeResult(res),this.session), sr = this.sr;
       const f1 = this.send(this.now() + 0.080 * sr, MARK.RESULT, pay, { kind: 'result' });
       if (f1 == null) return null;
-      const f2 = this.send(f1 + this.lenReply + 0.105 * sr, MARK.RESULT, pay, { kind: 'result' });
+      const f2 = this.send(f1 + this.resultSpacing, MARK.RESULT, pay, { kind: 'result' });
       return (f2 ?? f1) + this.lenReply;
     }
     selfTest() { return this.send(this.now() + 0.1 * this.sr, MARK.TEST, null, { kind: 'test' }) != null; }
+    // Keep the audio clock and scheduled playback across a role change.
+    // Queued detections and reply timings belong to the previous role.
+    switchRole(listen) {
+      this.answer = listen;
+      this.pending = this.lastTiming = this.lastReplyF = this.lastResult = null;
+      this.rxTag = this.rxRound = this.replyId = this.prevDB = null;
+      this.ownQ = []; this.decQ = []; this.blanks = [];
+      this.listenFrom = Math.max(this.now(), this.txUntil ? this.txUntil + .12 * this.sr : 0);
+    }
     measure() {
-      if (this.meas || this.pending) return false;
+      if (this.meas) return false;
+      if (this.answer) {
+        // A sends the distance twice. Even if we only just finished replying,
+        // allow both copies to pass before sending in the opposite direction.
+        if (this.lastReplyF != null || this.lastResult) {
+          const start = this.lastReplyF != null ? this.txUntil + .23 * this.sr : this.lastResult.f;
+          this.quietUntil = start + this.resultSpacing + this.lenReply + .20 * this.sr;
+        }
+        this.switchRole(false);
+      }
       this.session = 1 + Math.floor(Math.random()*16383);
       this.io.event('log','Starting run '+this.session+'.');
-      this.meas = { rounds: [], stray: 0, nextAt: Math.max(this.now() + .085 * this.sr, this.txUntil + .09 * this.sr), t0: this.now() };
+      // A quick retry can start while both result copies are still playing.
+      // Leave the detector's 150 ms look-back clear of the previous payload.
+      const now = this.now();
+      const nextAt = Math.max(now + .085 * this.sr, this.quietUntil, this.txUntil ? this.txUntil + .24 * this.sr : 0);
+      this.meas = { rounds: [], stray: 0, nextAt, t0: now };
       this.io.event('progress', { round: 0 });
       return true;
     }
@@ -639,6 +666,10 @@ const DSP = (() => {
     blanked(f) { return this.blanks.some(b => f > b[0] && f < b[1]); }
     onDet(d) {
       const sr = this.sr;
+      if (this.answer && d.frame < this.listenFrom) return;
+      // Detection trails playback. Never attribute earlier audio (including
+      // echoes of a result) to the new run, even after its first ping is queued.
+      if (this.meas && (!this.meas.rounds.length || d.frame < this.meas.rounds[0].sched - .005 * sr)) return;
       if(d.ambiguous){
         if(this.meas)this.meas.unclear=true;
         if(this.answer || this.meas)this.io.event('echo');
@@ -670,7 +701,7 @@ const DSP = (() => {
     }
     ownHeard(q, d) {
       const sr = this.sr;
-      this.det.maskLocal(d.peak??d.frame,q.len);
+      this.det.maskPayload(d.peak??d.frame,q.len);
       if (q.kind === 'test') return this.io.event('test', { ratio: d.ratio, ms: (d.frame - q.sched) / sr * 1000 });
       if (q.kind === 'ping' && this.meas) { q.round.own = d.frame; return; }
       if (q.kind === 'reply' && this.pending && this.pending.sched === q.sched) {
@@ -787,6 +818,7 @@ const DSP = (() => {
           },false);
           if(!frame && this.retryData(q))return true;
           if(!frame){this.io.event('log','Ping marker heard, timing data unreadable.');return false;}
+          this.det.maskPayload(q.pk,this.lenPing);
           const {tag,n}=frame;
           if (this.rxTag && this.rxTag!==tag && q.f-this.lastReplyF<.85*sr) return false;
           if(this.rxTag===tag && n<=this.rxRound && q.f-this.lastReplyF<2*sr)return false;
@@ -820,6 +852,7 @@ const DSP = (() => {
         if (!isMark(MARK.REPLY) && !pay) { m.stray++; this.io.event('log', 'Ignored a chirp that was not a reply.'); return false; }
         const i=index; r.reply = q.f; r.done = true; m.nextAt = wf;
         if (pay) {
+          this.det.maskPayload(q.pk,this.dataAt+n*this.step);
           r.ctr = pay.ctr;
           const prev=m.rounds[index-pay.lag];
           if(pay.dB!=null && prev && prev.own!=null && prev.reply!=null && prev.ctr===((index-pay.lag)&7)){
@@ -903,10 +936,10 @@ const DSP = (() => {
 
 <script>
 {
-const RELEASE = 'v25.2';
-const BUILD_UTC = '2026-12-20T19:52:08Z';
+const RELEASE = 'v25.4';
+const BUILD_UTC = '2026-12-20T20:32:33Z';
 const BUILD_ID = BUILD_UTC.replace(/[-:]/g,'').replace('T','-');
-const VERSION = RELEASE + ' · Built 20 Dec 2026 · 19:52:08 UTC';
+const VERSION = RELEASE + ' · Built 20 Dec 2026 · 20:32:33 UTC';
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'Chirp ' + VERSION.replace(' · Built','\nBuilt');
 let ctx = null, sr, phone = null, wake = null, stream = null, starting = null;
@@ -1111,7 +1144,7 @@ function render(statusText) {
   a.innerHTML = '<strong>Device A</strong><b>' + (measuring ? 'Cancel' : 'Measure') + '</b>';
   b.innerHTML = '<strong>Device B</strong><b>' + (busy && !measuring ? 'Cancel' : listening ? 'Stop' : 'Listen') + '</b>';
   a.classList.toggle('active', measuring); b.classList.toggle('active', listening);
-  a.disabled = listening || testing || (busy && !measuring); b.disabled = measuring || testing;   // one role at a time
+  a.disabled = testing || (busy && !measuring); b.disabled = measuring || testing;   // one role at a time
   $('testBtn').disabled = measuring || listening || testing || busy;
   $('prec').disabled = measuring || testing || busy;
   $('mode').disabled = measuring || testing || listening || busy;
@@ -1440,6 +1473,7 @@ $('measureBtn').onclick = async () => {
     measuring = false; render(); show({ sub: 'Measurement cancelled.' }); log('Measurement cancelled.'); offWhenDone(); return;
   }
   clearTimeout(offTimer);
+  listening = false;
   captureFit=null; measuring = true; role = 'A'; $('aCard').hidden = true; lastA = null; cur = null; lastX = null; render();
   show({ label: 'Device A', word: 'Starting', sub: 'Turning the microphone on…' });
   const g = gen;
@@ -1461,7 +1495,7 @@ $('listenBtn').onclick = async () => {
   if (!(await audioOn('B')) || g !== gen) return;
   $('aCard').hidden = true; lastA = null; cur = null; lastX = null;
   diagEvent('role',{role:'B',action:'listen'});
-  listening = true; role = 'B'; phone.answer = true; lastActivity = Date.now(); render();
+  listening = true; role = 'B'; phone.switchRole(true); lastActivity = Date.now(); render();
   show({ label: 'Device B', word: 'Listening', sub: 'Tap Measure on device A. This device replies by itself.' });
 };
 $('bNum').oninput = () => { $('aMsg').textContent = ''; };
