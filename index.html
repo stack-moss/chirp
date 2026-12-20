@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chirp Distance v25.1</title>
+<title>Chirp · Acoustic Distance Meter</title>
 <meta name="description" content="Measures the distance between two devices by timing sound chirps in both directions.">
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#f4f6f9">
 <meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0c1421">
@@ -26,8 +26,11 @@ svg{width:21px;height:21px;flex:none}
 
 <style>
 header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 18px}
-h1{display:flex;align-items:center;gap:9px;margin:0;font-size:clamp(20px,5.6vw,25px);letter-spacing:-.04em}
-h1 svg{width:29px;height:29px;color:#088664;stroke-width:2.4}
+.brand{display:flex;align-items:center;gap:10px}
+.brand svg{width:36px;height:36px;flex:none;color:var(--ok);stroke-width:2.35}
+.brand h1{margin:0;font-size:27px;font-weight:750;line-height:1.06;letter-spacing:-.045em}
+.brand p{margin:3px 0 0;color:var(--mute);font-size:13px;font-weight:500;line-height:1.25}
+@media(max-width:360px){.brand{gap:7px}.brand svg{width:30px;height:30px}.brand p{font-size:12px}.brand h1{font-size:24px}}
 #status{display:flex;align-items:center;gap:7px;color:var(--mute);font-size:13px;font-weight:600;white-space:nowrap}
 #status::before{content:"";width:8px;height:8px;border-radius:50%;background:#8997ab}
 #status.on::before{background:#0da579;box-shadow:0 0 0 4px #0da57922;animation:pulse 1.4s infinite}
@@ -36,7 +39,7 @@ body:has(#measureBtn.active) #status::before{background:var(--btnA);box-shadow:0
 @keyframes pulse{50%{opacity:.35}}
 </style>
 <header>
-  <h1><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v4m4-8v12m4-16v20m4-15v10m4-12v14m4-9v4"/></svg>Chirp Distance</h1>
+  <div class="brand"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v4m4-8v12m4-16v20m4-15v10m4-12v14m4-9v4"/></svg><div><h1>Chirp</h1><p>Acoustic Distance Meter</p></div></div>
   <span id="status">Mic off</span>
 </header>
 
@@ -900,12 +903,12 @@ const DSP = (() => {
 
 <script>
 {
-const RELEASE = 'v25.1';
-const BUILD_UTC = '2026-12-20T19:35:53Z';
+const RELEASE = 'v25.2';
+const BUILD_UTC = '2026-12-20T19:52:08Z';
 const BUILD_ID = BUILD_UTC.replace(/[-:]/g,'').replace('T','-');
-const VERSION = RELEASE + ' · Built 20 Dec 2026 · 19:35:53 UTC';
+const VERSION = RELEASE + ' · Built 20 Dec 2026 · 19:52:08 UTC';
 const $ = id => document.getElementById(id);
-$('ver').textContent = 'Chirp Distance ' + VERSION.replace(' · Built','\nBuilt');
+$('ver').textContent = 'Chirp ' + VERSION.replace(' · Built','\nBuilt');
 let ctx = null, sr, phone = null, wake = null, stream = null, starting = null;
 let measuring = false, listening = false, testing = false, lastActivity = 0;
 let lastA = null;          // manual fallback: {dA, mode, T} captured when the measurement finished
