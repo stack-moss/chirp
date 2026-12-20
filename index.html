@@ -3,28 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chirp distance</title>
-<meta name="description" content="Measures the distance between two phones by timing sound chirps in both directions.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<title>Chirp Distance</title>
+<meta name="description" content="Measures the distance between two devices by timing sound chirps in both directions.">
+<meta name="theme-color" media="(prefers-color-scheme:light)" content="#f4f6f9">
+<meta name="theme-color" media="(prefers-color-scheme:dark)" content="#0c1421">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e9f5ee);--mute:light-dark(#5b6168,#9fb3a8);--g:#00a862;--mist:light-dark(#eafaf2,#0e2419);--line:light-dark(#d9e2dd,#1f3a2c);--bad:#c8371e}
+:root{color-scheme:light;--bg:#f4f6f9;--sheet:#fff;--ink:#142238;--mute:#506077;--line:#dae1ea;--focus:#2863dd;--warn:#a34f06;--bad:#b22216;--btnA:#262b32;--btnB:#2058c6;--ok:#0a7d5a}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0c1421;--sheet:#162133;--ink:#f4f7fb;--mute:#b6c4d9;--line:#303e53;--focus:#87acff;--warn:#f3a35a;--bad:#ff9483;--btnA:#3b424d;--btnB:#2a62d4;--ok:#4fd1a0}}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
-h1,h2,.big{font-family:"Space Grotesk",system-ui,sans-serif}
-main{max-width:560px;margin:0 auto;padding:16px 16px 48px}
-button,input,select{font:inherit;font-size:16px}
-button{min-height:48px;border-radius:12px;border:2px solid var(--g);background:transparent;color:var(--ink);padding:0 16px;font-weight:600;cursor:pointer}
-button.main{background:var(--g);color:#fff;width:100%;min-height:64px;font-size:20px}
-button:disabled{opacity:.45}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--g);outline-offset:2px}
-input,select{min-height:48px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);width:100%}
-label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
-section{margin-top:20px}
-details{border-top:1px solid var(--line);padding:12px 0}
-summary{font-weight:600;cursor:pointer;min-height:32px}
-.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 140px}
-.small{font-size:14px;color:var(--mute)}
+body{margin:0;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);-webkit-tap-highlight-color:transparent}
+main{max-width:552px;padding:clamp(14px,4vw,24px) clamp(14px,4vw,22px) 32px;margin:auto}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+svg{width:21px;height:21px;flex:none}
+.num{font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -32,84 +25,181 @@ summary{font-weight:600;cursor:pointer;min-height:32px}
 <main>
 
 <style>
-header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-h1{font-size:32px;line-height:1.05;margin:8px 0}
-#status{background:var(--mist);border-radius:999px;padding:6px 14px;font-size:14px;font-weight:600}
-#status.on{background:var(--g);color:#fff}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 18px}
+h1{display:flex;align-items:center;gap:9px;margin:0;font-size:clamp(20px,5.6vw,25px);letter-spacing:-.04em}
+h1 svg{width:29px;height:29px;color:#088664;stroke-width:2.4}
+#status{display:flex;align-items:center;gap:7px;color:var(--mute);font-size:13px;font-weight:600;white-space:nowrap}
+#status::before{content:"";width:8px;height:8px;border-radius:50%;background:#8997ab}
+#status.on::before{background:#0da579;box-shadow:0 0 0 4px #0da57922;animation:pulse 1.4s infinite}
+#status.b::before{background:var(--btnB);box-shadow:0 0 0 4px #2058c622}
+@keyframes pulse{50%{opacity:.35}}
 </style>
-<header><h1>Chirp distance</h1><span id="status">Off</span></header>
-<p class="small" style="margin:0">Measures the distance between two phones by sound.</p>
+<header>
+  <h1><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v4m4-8v12m4-16v20m4-15v10m4-12v14m4-9v4"/></svg>Chirp Distance</h1>
+  <span id="status">Mic off</span>
+</header>
 
 <style>
-#hero{margin-top:16px;background:var(--g);color:#fff;border-radius:20px;padding:20px}
-#hero .big{font-size:56px;line-height:1;font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere}
-#hero .sub{opacity:.9;font-size:15px;margin-top:8px}
+#hero{position:relative;text-align:center;background:linear-gradient(145deg,#004c3c,#00694e);color:#fff;border-radius:18px;padding:20px 21px 22px;box-shadow:0 4px 10px #002f2412;overflow:hidden}
+#heroLabel{display:flex;align-items:center;justify-content:center;gap:14px;color:#c3f9e7;font-weight:700;font-size:12px;line-height:1.3;text-transform:uppercase;letter-spacing:.12em}
+#heroLabel::before,#heroLabel::after{content:"";flex:1;max-width:81px;height:12px;background:repeating-linear-gradient(90deg,#fff 0 1px,transparent 1px 32px),repeating-linear-gradient(90deg,#fff 0 1px,transparent 1px 8px) left center/100% 40% no-repeat;opacity:.56}
+#heroLabel::before{transform:scaleX(-1)}
+#dist{display:flex;align-items:baseline;justify-content:center;gap:8px;margin:10px 0 12px;min-height:78px;overflow-wrap:anywhere}
+#num{font-size:clamp(46px,14.5vw,70px);line-height:1.12;font-weight:650;letter-spacing:-.045em;font-variant-numeric:tabular-nums}
+#unit{font-size:clamp(22px,6vw,28px);font-weight:600;opacity:.75}
+#dist.word{align-items:center}
+#dist.word #num{font-size:clamp(34px,10vw,48px);letter-spacing:-.035em}
+#dist.word #unit{display:none}
+.tags{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:0 0 12px}
+.tags:empty{display:none}
+.tags span{font-size:13px;font-weight:600;padding:3px 11px;border-radius:999px;background:#ffffff1c;border:1px solid #ffffff33}
+.tags .ok{color:#b9f5dc}
+.tags .warn{color:#ffe08a;border-color:#ffe08a66}
+#distSub{font-size:15px;line-height:1.45;color:#f2fffa;text-wrap:balance;border-top:1px solid #ffffff38;padding-top:13px}
+#distSub.warn{color:#ffe08a}
+#bar{position:absolute;left:0;right:0;bottom:0;height:4px;background:#ffffff1a;overflow:hidden;visibility:hidden}
+#bar.run{visibility:visible}
+#bar i{display:block;height:100%;width:35%;background:#c3f9e7;animation:slide 1.1s ease-in-out infinite}
+@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(290%)}}
 </style>
-<section id="hero">
-  <div class="small" style="color:#fff;opacity:.85" id="heroLabel">Distance</div>
-  <div class="big" id="dist">—</div>
-  <div class="sub" id="distSub">On one phone tap Listen, on the other tap Measure.</div>
+<section id="hero" role="status" aria-atomic="true">
+  <div id="heroLabel">Distance</div>
+  <div id="dist" class="word"><span id="num">Ready</span><span id="unit">m</span></div>
+  <div class="tags" id="tags"></div>
+  <div id="distSub">Tap <b>Measure</b> on one device and <b>Listen</b> on the other, in either order.</div>
+  <div id="bar" aria-hidden="true"><i></i></div>
 </section>
 
+<style>
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:14px}
+.pair button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:98px;padding:16px 6px;border-radius:16px;border:1px solid #ffffff1f;color:#fff;box-shadow:0 3px 6px #101e3412;transition:transform .08s,filter .15s}
+.pair button:enabled:active{transform:translateY(1px);filter:brightness(.92)}
+.pair strong{font-size:12px;font-weight:700;line-height:1.3;letter-spacing:.12em;text-transform:uppercase;opacity:.8}
+.pair b{font-size:clamp(22px,6.8vw,31px);letter-spacing:-.04em;line-height:1.15;margin-top:6px}
+#measureBtn{background:var(--btnA)}
+#listenBtn{background:var(--btnB)}
+.pair button.active{outline:3px solid var(--ink);outline-offset:3px}
+.pair button:disabled{opacity:.38;cursor:default;box-shadow:none}
+.tip{display:flex;align-items:center;justify-content:center;gap:9px;color:var(--mute);font-size:14px;margin:16px 2px 18px;text-align:center;text-wrap:balance}
+.tip svg{width:19px;height:19px}
+</style>
 <section id="controls">
-  <button class="main" id="measureBtn">Measure</button>
-  <button id="listenBtn" style="width:100%;margin-top:12px">Listen and reply</button>
-  <p class="small">On one phone tap Listen, on the other tap Measure, in either order: Measure keeps pinging for up to a minute until it's answered. Both phones in the same pitch mode, media volume up, no Bluetooth headphones. The microphone is only on while measuring or listening, and turns off when you leave this page.</p>
-
-  <style>.card{border:2px solid var(--line);border-radius:16px;padding:16px;margin-top:16px}.card .big{font-size:40px;font-weight:700;line-height:1.1;overflow-wrap:anywhere}</style>
-  <div class="card" id="aCard" hidden>
-    <p class="small" style="margin-top:0" id="aWhy">The other phone's number didn't come through by sound.</p>
-    <div class="small">This phone's gap: <span id="aInfo"></span></div>
-    <label for="bNum">Backup number shown on the other phone (B)</label>
-    <input id="bNum" inputmode="decimal" placeholder="e.g. 612.384" autocomplete="off">
-    <p class="small" id="aMsg"></p>
+  <div class="pair">
+    <button id="measureBtn"><strong>Device A</strong><b>Measure</b></button>
+    <button id="listenBtn"><strong>Device B</strong><b>Listen</b></button>
   </div>
-
+  <div class="tip"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8M19 5q7 7 0 14"/></svg><span id="tipText">Turn up the volume and keep both devices still.</span></div>
 </section>
 
-<section>
+<style>
+.card,.tools{background:var(--sheet);border:1px solid var(--line);border-radius:16px;box-shadow:0 2px 4px #162b4705}
+.card{padding:4px 16px 8px;margin-bottom:14px}
+.cardHead{display:flex;align-items:center;gap:10px;min-height:52px;font-weight:600;font-size:15px}
+.cardHead svg{color:var(--mute)}
+.cardHead .acts{margin-left:auto;display:flex;gap:4px}
+.link{background:none;border:0;padding:8px 6px;font-size:14px;font-weight:600;color:var(--focus);min-height:40px}
+#aCard{padding:16px}
+#aCard p{margin:0 0 10px;font-size:14px;color:var(--mute)}
+#aCard .inline{display:flex;gap:8px}
+#aCard .btn{min-height:52px;padding:0 20px;border-radius:10px;border:0;background:#2058c6;color:#fff;font-weight:600}
+#bNum{flex:1;min-height:52px;font-size:21px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg);font-variant-numeric:tabular-nums}
+#aMsg{font-size:13px;color:var(--bad);margin-top:8px}
+#aMsg:empty{display:none}
+#histNote{margin:0 0 10px;font-size:13px;color:var(--warn)}
+.hint.warn,.warnText{color:var(--warn)!important}
+#hist{list-style:none;margin:0;padding:0;max-height:212px;overflow:auto}
+#hist li{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+#hist .t{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:pre-line;line-height:1.3}
+#hist .d{font-size:18px;font-weight:650;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#hist .x{font-size:13px;color:var(--mute);text-align:right;line-height:1.35;font-variant-numeric:tabular-nums}
+#hist .x em{display:block;font-style:normal;font-size:12px}
+#hist .x em.warn{color:var(--warn)}
+</style>
+<section class="card" id="aCard" hidden>
+  <p id="aWhy">Enter the full backup number from device B</p>
+  <div class="inline"><input id="bNum" inputmode="decimal" placeholder="e.g. 12612.384" autocomplete="off" aria-label="Backup number from device B" aria-describedby="aMsg"><button class="btn primary" id="applyBackup">Use</button></div>
+  <div id="aMsg" role="status"></div>
+</section>
+
+<p role="alert" id="histNote" hidden>Some changes could not be saved. Copy your readings before leaving.</p>
+<section class="card" id="history" hidden>
+  <div class="cardHead"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v5l3 2M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0"/></svg>Readings<span class="acts"><button class="link" id="copyBtn">Copy all</button><button class="link" id="clearBtn">Clear</button></span></div>
+  <ul id="hist"></ul>
+</section>
+
+<style>
+.tools{padding:0 16px}
+details+details{border-top:1px solid var(--line)}
+summary{display:flex;align-items:center;gap:10px;min-height:56px;font-size:15px;font-weight:600;list-style:none;cursor:pointer}
+summary svg{color:var(--mute)}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";flex:none;width:7px;height:7px;border:solid var(--mute);border-width:0 1.6px 1.6px 0;transform:rotate(45deg);margin:-3px 4px 0 auto}
+summary:has(.state)::after{margin-left:4px}
+details[open] summary::after{transform:rotate(225deg);margin-top:4px}
+details[open] summary{color:var(--focus)}
+summary .state{margin-left:auto;font-weight:500;font-size:13px;color:var(--mute);text-align:right}
+summary .state.ok{color:var(--ok)}summary .state.warn{color:var(--warn)}
+details[open]{padding-bottom:16px}
+details label{display:block;font-size:14px;font-weight:600;margin:14px 0 6px}
+details input,details select{width:100%;min-height:48px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg)}
+select{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--mute) 50%),linear-gradient(135deg,var(--mute) 50%,transparent 50%);background-position:calc(100% - 20px) 52%,calc(100% - 14px) 52%;background-size:6px 6px;background-repeat:no-repeat;padding-right:36px!important}
+.hint,details p{font-size:14px;color:var(--mute);margin:6px 0 0}
+details p b{color:var(--ink)}
+.inline{display:flex;gap:8px}.inline input{flex:1}
+.btn{min-height:48px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--bg);font-weight:600;white-space:nowrap}
+.btn.primary{background:#2058c6;border-color:#2058c6;color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+.ctags{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.ctags:empty{display:none}
+.ctags span{font-size:13px;font-weight:600;padding:3px 11px;border-radius:999px;border:1px solid var(--line)}
+#log{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0;font-size:12px;color:var(--mute);max-height:320px;overflow:auto}
+footer{text-align:center;font-size:12px;color:var(--mute);padding:16px}
+@media(max-width:360px){summary{gap:7px;font-size:14px}summary .state{font-size:12px}.tools,.card{padding-left:12px;padding-right:12px}.tip{font-size:13px}.pair strong{font-size:11px}}
+@media(max-height:670px){main{padding-top:9px}header{margin-bottom:10px}.pair button{min-height:82px;padding:12px 6px}.tip{margin:12px 0}summary{min-height:50px}}
+</style>
+<section class="tools">
   <details id="calBox">
-    <summary>Calibration <span class="small" id="calState"></span></summary>
-    <p class="small">Do this once per site. Measure across a taped length (5 m or more works well), enter it, and save. A second length at a different distance also fixes the speed of sound exactly.</p>
+    <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16 16 3l5 5L8 21zM7 12l2 2m1-5 3 3m0-6 2 2"/></svg>Calibration<span class="state" id="calState"></span></summary>
+    <p id="calSummary"></p>
     <label for="known">Known distance (m)</label>
-    <input id="known" inputmode="decimal" placeholder="5.000" autocomplete="off">
-    <div class="row" style="margin-top:10px"><button id="calAdd" disabled>Save last measurement</button><button id="calClear">Clear calibration</button></div>
-    <p class="small" id="calList"></p>
+    <div class="inline"><input id="known" class="num" inputmode="decimal" placeholder="5.000" autocomplete="off"><button class="btn primary" id="calAdd" disabled>Save</button></div>
+    <div class="hint">On device A, take a reading across a taped length (5 m or more is ideal), enter the length in metres and save. Use a second length at least 5 m different to adjust the scale. Check against another taped distance. Clear and repeat when changing devices.</div>
+    <div class="ctags" id="calList"></div>
+    <button class="link" id="calClear" style="padding-left:0">Clear calibration</button>
   </details>
 
-  <details>
-    <summary>Settings</summary>
-    <label for="mode">Chirp pitch (both phones must match)</label>
-    <select id="mode"><option value="high">High, 15–19 kHz (quieter)</option><option value="mid">Mid, 3–8 kHz (more range, more robust)</option></select>
-    <label for="prec">Precision</label>
-    <select id="prec"><option value="hand">Handheld: readings agree within about 1 cm</option><option value="rest">Resting on a surface: within about 5 mm</option></select>
-    <p class="small">Handheld allows for small hand movements. For the finest readings, rest both phones on something solid and use Resting.</p>
+  <details id="setBox">
+    <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>Settings<span class="state" id="setState"></span></summary>
+    <label for="mode">Chirp pitch</label>
+    <select id="mode"><option value="mid">Mid · 3–8 kHz (recommended)</option><option value="high">High · 15–19 kHz (quieter)</option></select>
+    <div class="hint">Use the same pitch on both devices. Choose Mid for better range and accuracy. Nearby surfaces can shift High readings by several centimetres.</div>
+    <label for="prec">Device position</label>
+    <select id="prec"><option value="hand">Handheld · 1 cm agreement</option><option value="rest">Resting on a surface · 5 mm agreement</option></select>
+    <div class="hint">Variation shows repeatability. Echoes can still give a consistent wrong distance. Keep both devices clear of walls and use one pair at a time.</div>
     <label for="temp">Air temperature (°C)</label>
-    <input id="temp" inputmode="decimal" value="15">
-    <p class="small">Temperature sets the speed of sound until you calibrate with two lengths. Each 1 °C error is about 0.17% of the distance.</p>
-    <button id="testBtn">Self-test this phone</button>
-    <p class="small" id="testOut"></p>
+    <input id="temp" class="num" inputmode="decimal" value="15">
+    <div class="hint" id="tempHint">Set to the air temperature now, even after calibrating. 1 °C out shifts a 10 m reading by about 17 mm.</div>
+    <label>Speaker and microphone</label>
+    <div class="inline" style="align-items:center"><button class="btn" id="testBtn">Test</button><span class="hint" id="testOut" style="margin:0">Checks this device can hear its own chirp.</span></div>
   </details>
 
   <details>
-    <summary>How to use</summary>
-    <ol class="small">
-      <li>Open the page on both phones. Same pitch mode on both.</li>
-      <li>On the phone at the far point, tap Listen. Its mic stays on, waiting to reply.</li>
-      <li>Hold the phones at the two points, bottom edges (speaker and mic end) facing each other, clear line between them. Keep them as still as you can, or rest them on something.</li>
-      <li>On the other phone, tap Measure. It pings, the listening phone replies with its timing sent back in the sound, and both phones show the distance. Usually 3 or 4 pings, about 5 seconds; more if readings disagree.</li>
-      <li>If the sound data doesn't get through, the measuring phone asks for the backup number shown on the listening phone. Type it in.</li>
-      <li>Calibrate once per site with a taped length, holding the phones the same way you will in use.</li>
-    </ol>
+    <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.1"/></svg>How to use</summary>
+    <p><b>Set up</b><br>Open v22 over HTTPS on both devices. Use the same pitch, disconnect headphones, turn up media volume and allow microphone access.</p>
+    <p><b>Position</b><br>One device at each point, speaker ends (usually the bottom edges) facing each other with a clear path between them. Keep both still.</p>
+    <p><b>Measure</b><br>Tap Listen on device B and Measure on device A, in either order. A keeps trying for up to a minute. Once both are active, a reading takes about four seconds and shows on both devices.</p>
+    <p><b>Read the result</b><br>The ± figure shows how closely the readings agreed. Echoes can give consistent errors. Check important distances with a tape.</p>
+    <p><b>Repeat or finish</b><br>Leave B listening and tap Measure again. Tap Stop on B when finished. Listening also stops when you leave the page or after ten idle minutes.</p>
+    <p><b>Readings</b><br>Each device keeps its last 100 results in this browser. Copy all includes dates and times. Changing calibration doesn't alter saved readings.</p>
   </details>
 
   <details>
-    <summary>Log</summary>
-    <pre id="log" class="small" style="white-space:pre-wrap;margin:0"></pre>
+    <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13"/></svg>Activity log<span class="state"><button class="link" id="logCopy" style="min-height:0;padding:0">Copy</button></span></summary>
+    <pre id="log"></pre>
   </details>
 </section>
+<footer id="ver"></footer>
 </main>
-
 
 <script id="dsp">
 // DSP-START
@@ -175,39 +265,60 @@ const DSP = (() => {
     }
     return { re, im, Ls };
   }
-  // Best-matching symbol for a block of samples; conf = best / second-best match.
+  // Best-matching symbol for a block of samples; score = best match power / median match power.
+  // (Echoes make a few strong matches near the best one, so best/median is used rather than best/second.)
   function demod(sym, x) {
-    let best = -1, b1 = 0, b2 = 0;
+    const pw = new Float64Array(M); let best = 0;
     for (let k = 0; k < M; k++) {
       const r = sym.re[k], q = sym.im[k]; let a = 0, b = 0;
       for (let i = 0; i < x.length; i++) { a += x[i] * r[i]; b += x[i] * q[i]; }
-      const p = a * a + b * b;
-      if (p > b1) { b2 = b1; b1 = p; best = k; } else if (p > b2) b2 = p;
+      pw[k] = a * a + b * b; if (pw[k] > pw[best]) best = k;
     }
-    return { k: best, conf: Math.sqrt(b1 / Math.max(b2, 1e-30)) };
+    const med = [...pw].sort((a, b) => a - b)[M >> 1];
+    return { k: best, score: pw[best] / Math.max(med, 1e-30) };
+  }
+  // With these symbols a small timing error shifts every symbol's value by the same amount. The marker's
+  // value is known, so its shift tells us the correction for the rest of the transmission.
+  const circ = (a, b) => { const d = ((a - b) % M + M) % M; return d > M / 2 ? d - M : d; };
+  function readMarker(s0, marks) {
+    if (!s0 || s0.score < 10) return null;
+    for (const mk of marks) { const delta = circ(s0.k, mk); if (delta === 0 || (Math.abs(delta) <= 3 && s0.score >= 20)) return { mark: mk, delta }; }
+    return null;
   }
 
   // ---------- Framing ----------
-  // Every transmission: timing chirp, short gap, marker symbol, then 6 payload symbols (replies and results).
+  // Every transmission: timing chirp, short gap, marker symbol, then 4 ping symbols or 6 reply/result symbols.
   // Payload = 26 data bits + CRC-16 = 42 bits = 6 symbols of 7 bits.
+  // A new measurement has a 14-bit tag. Bind data to the measurement and replies to the ping number.
+  const bind = (words,tag) => words.map((x,i)=>i===4 ? x ^ ((tag>>7)&127) : i===5 ? x ^ (tag&127) : x);
+  const pingWords = (tag,n) => [tag>>7,tag&127,n,(17*(tag>>7)+31*(tag&127)+47*n+53)&127];
+  const backupId = (tag,n) => String((tag+n)%100).padStart(2,'0');
   const MARK = { PING: 0x2b, REPLY: 0x56, TEST: 0x71, RESULT: 0x1c };
   const NPAY = 6, BODY = 26;
-  function crc16(bits) {
-    let c = 0xffff;
+  function crc16(bits, init = 0xffff) {
+    let c = init;
     for (const b of bits) { const top = (c >> 15) & 1; c = (c << 1) & 0xffff; if (top ^ b) c ^= 0x1021; }
     return c;
   }
   const toBits = (v, n) => [...Array(n)].map((_, i) => Math.floor(v / 2 ** (n - 1 - i)) % 2);
   const fromBits = b => b.reduce((v, x) => v * 2 + x, 0);
   const clampInt = (v, n) => Math.max(0, Math.min(Math.round(v), 2 ** n - 1));
-  function pack(body) { const bits = [...body, ...toBits(crc16(body), 16)]; return [...Array(NPAY)].map((_, i) => fromBits(bits.slice(i * SF, i * SF + SF))); }
-  function unpack(syms) { const bits = syms.flatMap(s => toBits(s, SF)), body = bits.slice(0, BODY); return crc16(body) === fromBits(bits.slice(BODY, BODY + 16)) ? body : null; }
+  // The check code's starting value depends on the message type, so a result can't be read as a reply or vice versa.
+  const seed = type => 0xffff ^ (type * 0x0101);
+  function pack(body, type) { const bits = [...body, ...toBits(crc16(body, seed(type)), 16)]; return [...Array(NPAY)].map((_, i) => fromBits(bits.slice(i * SF, i * SF + SF))); }
+  function unpack(syms, type) { const bits = syms.flatMap(s => toBits(s, SF)), body = bits.slice(0, BODY); return crc16(body, seed(type)) === fromBits(bits.slice(BODY, BODY + 16)) ? body : null; }
   // Reply: this reply's number (0-15), and the gap the replying phone measured on its PREVIOUS reply (µs), if it heard it.
-  const encodeReply = ({ ctr, dB }) => pack([...toBits(ctr & 15, 4), dB != null ? 1 : 0, ...toBits(dB != null ? clampInt(dB * 1e6, 21) : 0, 21)]);
-  function decodeReply(syms) { const b = unpack(syms); return b && { ctr: fromBits(b.slice(0, 4)), dB: b[4] ? fromBits(b.slice(5, 26)) / 1e6 : null }; }
-  // Result: distance in mm (20 bits), ± in mm (5 bits), calibrated flag.
-  const encodeResult = ({ mm, pmMm, cal }) => pack([...toBits(clampInt(mm, 20), 20), ...toBits(clampInt(pmMm, 5), 5), cal ? 1 : 0]);
-  function decodeResult(syms) { const b = unpack(syms); return b && { mm: fromBits(b.slice(0, 20)), pmMm: fromBits(b.slice(20, 25)), cal: !!b[25] }; }
+  const encodeReply = ({ ctr, dB }) => pack([...toBits(ctr & 15, 4), dB != null ? 1 : 0, ...toBits(dB != null ? clampInt(dB * 1e6, 21) : 0, 21)], MARK.REPLY);
+  function decodeReply(syms) { const b = unpack(syms, MARK.REPLY); return b && { ctr: fromBits(b.slice(0, 4)), dB: b[4] ? fromBits(b.slice(5, 26)) / 1e6 : null }; }
+  // Result: distance in mm (20 bits), ± in mm (5 bits: 0 = single reading, 31 = 31 or more), calibrated flag.
+  // A result whose readings varied is sent with a different check-code seed, so B can warn too.
+  const VARIED = MARK.RESULT ^ 0x6a;
+  const encodeResult = ({ mm, pmMm, cal, varied }) => pack([...toBits(clampInt(mm, 20), 20), ...toBits(clampInt(pmMm, 5), 5), cal ? 1 : 0], varied ? VARIED : MARK.RESULT);
+  function decodeResult(syms) {
+    let b = unpack(syms, MARK.RESULT), varied = false;
+    if (!b) { b = unpack(syms, VARIED); varied = !!b; }
+    return b && { mm: fromBits(b.slice(0, 20)), pmMm: fromBits(b.slice(20, 25)), cal: !!b[25], ...(varied ? { varied } : {}) };
+  }
 
   // ---------- Streaming chirp detector ----------
   class Correlator {
@@ -231,21 +342,32 @@ const DSP = (() => {
       return env;
     }
   }
+  // How far before the strongest arrival to look for a weaker direct sound (110 ms = up to 37 m of extra reflected path).
+  const P_LOOKBACK = 0.110;
   // Takes frame-stamped audio chunks; reports chirp arrivals with sub-sample timing.
   class StreamDetector {
     constructor(chirp, opts = {}) {
       const sr = chirp.sr; this.sr = sr; this.L = chirp.re.length;
       // Each block: L samples of look-back, H+G samples searched, L samples of look-ahead.
-      this.H = 4096; this.G = 512; this.seg = this.H + this.G + 2 * this.L;
+      this.H = 4096; this.G = 512; this.pre = Math.max(this.L, Math.ceil(.15 * sr));
+      this.seg = this.H + this.G + this.L + this.pre;
       this.corr = new Correlator(chirp, this.seg);
       this.R = 1 << 18; this.ring = new Float32Array(this.R); this.buf = new Float32Array(this.seg);
       this.wf = null; this.next = null; this.recent = [];
       this.minRatio = opts.minRatio || 5.5;
-      this.sharpW = Math.max(4, Math.round(2.5 * sr / (chirp.f1 - chirp.f0)));
+      this.firstThr = opts.firstThr || 0.25;     // an earlier peak this strong (vs the strongest) counts as the direct sound
+      // The chirp's own match pattern has small side-bumps just before its peak (the first is ~21% high,
+      // ~0.4 ms early). side[o] = that pattern's height o samples before the peak, so an earlier peak only
+      // counts as the direct sound if it clearly beats what the chirp alone would produce there.
+      const lbMax = Math.round(P_LOOKBACK * sr), L = this.L, x = new Float32Array(3 * L);
+      x.set(chirp.re, L);
+      const ac = new Correlator(chirp, x.length).envelope(x), p0 = ac[L];
+      this.side = new Float32Array(lbMax + 1);
+      for (let o = 0; o <= lbMax; o++) this.side[o] = L - o >= 0 ? ac[L - o] / p0 : 0;
     }
     push(frame, data) {
       const R = this.R, m = R - 1, out = [];
-      if (this.wf === null) { this.wf = frame; this.next = frame; }
+      if (this.wf === null) { this.wf = frame; this.next = frame - this.pre; }
       if (frame > this.wf) { const gap = Math.min(frame - this.wf, R); for (let i = 0; i < gap; i++) this.ring[(this.wf + i) & m] = 0; }
       const off = frame < this.wf ? this.wf - frame : 0;
       for (let i = off; i < data.length; i++) this.ring[(frame + i) & m] = data[i];
@@ -266,26 +388,42 @@ const DSP = (() => {
       const { ring, buf, sr } = this, m = this.R - 1;
       for (let i = 0; i < this.seg; i++) buf[i] = ring[(start + i) & m];
       const env = this.corr.envelope(buf), n = env.length;
-      const kmin = this.L + (this.G >> 1), kmax = this.L + this.H + this.G, w = this.sharpW;
+      const kmin = this.pre + (this.G >> 1), kmax = this.pre + this.H + this.G;
       const samp = []; for (let k = kmin; k < kmax; k += 4) samp.push(env[k]); samp.sort((a, b) => a - b);
       const med = Math.max(samp[samp.length >> 1], 1e-9);
       for (let it = 0; it < 4; it++) {
         let k = -1, pk = 0;
         for (let i = 0; i < n; i++) if (env[i] > pk) { pk = env[i]; k = i; }
         if (k < 0 || pk < this.minRatio * med) break;
+        if (k < kmin && kmin-k > .15*sr) { env.fill(0,0,k+1); continue; }
         // The strongest match lies outside the searched range: the neighbouring block handles it.
-        // A real chirp gives a narrow peak; knocks, claps and data sweeps give broad plateaus.
+        // A real chirp gives narrow peaks (one per echo); knocks, claps and data sweeps give broad plateaus.
         let sharp = k >= kmin && k < kmax;
-        for (const o of [-2 * w, -w, w, 2 * w]) { const j = k + o; if (j >= 0 && j < n && env[j] > 0.6 * pk) sharp = false; }
+        if (sharp) { const h = this.L >> 1; let sum = 0, cnt = 0; for (let j = Math.max(0, k - h); j < Math.min(n, k + h); j++) { sum += env[j]; cnt++; } if (sum / cnt > 0.3 * pk) sharp = false; }
         if (sharp) {
           // Earliest strong local peak = direct path (echoes come later).
-          const lb = Math.min(Math.round(0.010 * sr), k - 1), thr = 0.4 * pk; let j = k;
-          for (let q = k - lb; q < k; q++) if (q > 0 && env[q] >= thr && env[q] >= this.minRatio * med && env[q] >= env[q - 1] && env[q] >= env[q + 1]) { j = q; break; }
+          const lb = Math.min(Math.round(P_LOOKBACK * sr), k - 1), thr = this.firstThr * pk; let j = k;
+          for (let q = k - lb; q < k; q++) if (q > 0 && env[q] >= Math.max(k-q > sr*.002 ? .155*pk : thr, (this.side[k - q] + 0.15) * pk) && env[q] >= this.minRatio * med && env[q] >= env[q - 1] && env[q] >= env[q + 1]) { j = q; break; }
+          // An early candidate may itself be a sidelobe of the direct arrival.
+          if(k-j > .002*sr){
+            let best=j;
+            for(let p=j+1;p<Math.min(k,j+.0013*sr);p++)if(env[p]>env[best])best=p;
+            if(best!==j && env[j] < env[best]*(this.side[best-j]+.15))j=best;
+          }
+          // Veto a competing earlier arrival too weak or too far back for reliable timing.
+          let ambiguous=false;
+          for(let p=Math.max(1,k-this.pre);p<j-.002*sr;p++){
+            if(env[p]>Math.max(8*med,pk*(.04+(this.side[k-p]||0))) && env[p]>=env[p-1] && env[p]>=env[p+1]){
+              ambiguous=true;break;
+            }
+          }
           const y0 = env[j - 1], y1 = env[j], y2 = env[j + 1], den = y0 - 2 * y1 + y2;
           let d = den < 0 ? 0.5 * (y0 - y2) / den : 0; d = Math.max(-0.5, Math.min(0.5, d));
           const f = start + j + d;
+          // Strongest path, used to line up the data symbols (they're dominated by the strongest path too).
+          const z0 = env[k - 1], z2 = env[k + 1], zd = z0 - 2 * pk + z2, dk = zd < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (z0 - z2) / zd)) : 0;
           if (!this.recent.some(r => Math.abs(r - f) < 0.15 * sr)) {
-            out.push({ frame: f, ratio: pk / med }); this.recent.push(f);
+            out.push({ ambiguous, frame: f, peak: start + k + dk, ratio: pk / med }); this.recent.push(f);
             if (this.recent.length > 20) this.recent.shift();
           }
         }
@@ -308,15 +446,20 @@ const DSP = (() => {
   // Calibration points {x (s), d (m), T}. Returns d = a*x + b.
   function fit(pts, Tnow) {
     if (!pts.length) return { a: sos(Tnow), b: 0, cal: 0 };
-    const ds = pts.map(p => p.d), span = Math.max(...ds) - Math.min(...ds);
-    if (pts.length < 2 || span < 1.5) {
-      const b = pts.reduce((s, p) => s + p.d - sos(p.T) * p.x, 0) / pts.length;
-      return { a: sos(Tnow), b, cal: 1 };
+    // u = the distance each reading gives at the textbook speed for its own temperature; fit d = k*u + b.
+    const us = pts.map(p => sos(p.T) * p.x), ds = pts.map(p => p.d), n = pts.length, span = Math.max(...ds) - Math.min(...ds);
+    const offsetOnly = bad => ({ a: sos(Tnow), b: ds.reduce((s, d, i) => s + d - us[i], 0) / n, cal: 1, ...(bad ? { bad } : {}) });
+    const invalid = () => ({a:sos(Tnow), b:0, cal:0, bad:true});
+    if (us.some((u,i)=>!Number.isFinite(u) || Math.abs(u-ds[i])>.18+.003*u)) return invalid();
+    if (n < 2 || span < 5) {
+      const f=offsetOnly(false);
+      return us.some((u,i)=>Math.abs(ds[i]-u-f.b)>.01) ? invalid() : f;
     }
-    const n = pts.length, mx = pts.reduce((s, p) => s + p.x, 0) / n, md = ds.reduce((s, v) => s + v, 0) / n;
-    let sxx = 0, sxd = 0; for (const p of pts) { sxx += (p.x - mx) ** 2; sxd += (p.x - mx) * (p.d - md); }
-    const aFit = sxd / sxx, Tc = pts.reduce((s, p) => s + p.T, 0) / n;
-    return { a: aFit * sos(Tnow) / sos(Tc), b: md - aFit * mx, cal: 2 };
+    const mu = us.reduce((s, v) => s + v, 0) / n, md = ds.reduce((s, v) => s + v, 0) / n;
+    let suu = 0, sud = 0; for (let i = 0; i < n; i++) { suu += (us[i] - mu) ** 2; sud += (us[i] - mu) * (ds[i] - md); }
+    const k = sud / suu;
+    if (!(Math.abs(k - 1) <= 0.004) || us.some((u,i)=>Math.abs(ds[i]-md-k*(u-mu))>.012)) return invalid();   // Check scale and residuals separately.
+    return { a: k * sos(Tnow), b: md - k * mu, cal: 2 };
   }
 
   // ---------- The two-phone protocol ----------
@@ -328,7 +471,7 @@ const DSP = (() => {
   // the gap between hearing the ping and hearing its own reply, and sends that gap inside its NEXT reply,
   // tagged with a reply number. The measuring phone pairs it with that exact ping, so every distance estimate
   // uses two gaps from the same moment, and drift in either phone's audio delay between pings can't mix in.
-  const P = { D: 0.45, MINPAIRS: 2, MAXREPLIES: 7, TOLX: 15e-6, GAP: 0.08, WAIT: 60, OWN: 0.5 };
+  const P = { D: 0.45, MINPAIRS: 2, MAXREPLIES: 7, TOLX: 15e-6, GAP: 0.08, WAIT: 60, OWN: 0.5, MISSES: 5, AFTER: 30 };
   class Phone {
     constructor(sr, mode, io, opts = {}) {
       const m = MODES[mode];
@@ -344,6 +487,9 @@ const DSP = (() => {
       this.pending = null; this.meas = null;
       this.ctr = 0; this.prevDB = null;                  // replying side: reply number, gap from previous reply
       this.lastResult = null;
+      this.answer = false;                               // only answer pings while the user has this device on Listen
+      this.lastReplyF = null;                            // frame of the last ping we replied to (results are only accepted soon after)
+      this.txUntil = 0;                                  // frame when our last scheduled sound finishes
     }
     now() { return this.io.clock ? Math.max(this.io.clock(), this.det.wf || 0) : this.det.wf; }
     build(marker, payload, delta = 0) {
@@ -358,25 +504,28 @@ const DSP = (() => {
       const early = this.now() + 0.04 * this.sr;
       if (exact && at < early) return null;
       at = Math.max(at, early);
+      if (!exact) at = Math.max(at, this.txUntil + 0.05 * this.sr);   // wait for our own previous sound to finish
       const F = Math.floor(at), buf = this.build(marker, payload, exact ? at - F : 0);
       const f = this.io.play(F, buf);
       if (f == null) return null;
       const sched = f + (exact ? at - F : 0);
-      this.ownQ.push({ ...q, sched, len: buf.length });
+      this.txUntil = Math.max(this.txUntil, f + buf.length);
+      this.ownQ.push({ ...q, sched, len: buf.length, mark: marker });
       return sched;
     }
     // A sends the finished distance twice, so B gets it even if one copy is lost.
     sendResult(res) {
-      const pay = encodeResult(res), sr = this.sr;
+      const pay = bind(encodeResult(res),this.session), sr = this.sr;
       const f1 = this.send(this.now() + 0.15 * sr, MARK.RESULT, pay, { kind: 'result' });
       if (f1 == null) return null;
       const f2 = this.send(f1 + this.lenReply + 0.1 * sr, MARK.RESULT, pay, { kind: 'result' });
       return (f2 ?? f1) + this.lenReply;
     }
-    selfTest() { this.send(this.now() + 0.1 * this.sr, MARK.TEST, null, { kind: 'test' }); }
+    selfTest() { return this.send(this.now() + 0.1 * this.sr, MARK.TEST, null, { kind: 'test' }) != null; }
     measure() {
       if (this.meas || this.pending) return false;
-      this.meas = { rounds: [], stray: 0, nextAt: this.now() + 0.1 * this.sr, t0: this.now() };
+      this.session = 1 + Math.floor(Math.random()*16383);
+      this.meas = { rounds: [], stray: 0, nextAt: Math.max(this.now() + 0.1 * this.sr, this.txUntil + 0.1 * this.sr), t0: this.now() };
       this.io.event('progress', { round: 0 });
       return true;
     }
@@ -388,13 +537,21 @@ const DSP = (() => {
     blanked(f) { return this.blanks.some(b => f > b[0] && f < b[1]); }
     onDet(d) {
       const sr = this.sr;
+      if(d.ambiguous){
+        if(this.meas)this.meas.unclear=true;
+        if(this.answer || this.meas)this.io.event('echo');
+        return;
+      }
       this.blanks = this.blanks.filter(b => b[1] > d.frame - sr);
       // Own transmission heard by own mic? It is the first chirp heard shortly after we sent it.
       const q = this.ownQ.find(q => d.frame > q.sched - 0.05 * sr && d.frame < q.sched + P.OWN * sr);
       if (q) {
         this.ownQ.splice(this.ownQ.indexOf(q), 1);
-        this.blanks.push([d.frame + 0.02 * sr, d.frame + q.len + 0.03 * sr]);
-        return this.ownHeard(q, d);
+        const blank = [d.frame + 0.02 * sr, d.frame + q.len + 0.03 * sr];
+        this.blanks.push(blank);
+        // Confirm it carried our own marker before relying on it (another device's chirp can land in this window).
+        if (q.kind !== 'result') this.decQ.push({ f: d.frame, pk: d.peak ?? d.frame, kind: 'own', q, d, blank });
+        return;
       }
       if (this.blanked(d.frame)) return;
       this.blanks.push([d.frame + 0.02 * sr, d.frame + this.lenReply + 0.03 * sr]);
@@ -402,11 +559,11 @@ const DSP = (() => {
       if (m) {
         const r = m.rounds[m.rounds.length - 1];
         if (r && r.own != null && r.reply == null && !r.checking && d.frame > r.own + (P.D - 0.04) * sr && d.frame < r.own + (P.D + 1.2) * sr) {
-          r.checking = true; this.decQ.push({ f: d.frame, kind: 'reply', round: r, ratio: d.ratio });
+          r.checking = true; this.decQ.push({ f: d.frame, pk: d.peak ?? d.frame, kind: 'reply', round: r, ratio: d.ratio });
         } else { m.stray++; }
         return;
       }
-      this.decQ.push({ f: d.frame, kind: 'listen', ratio: d.ratio });
+      this.decQ.push({ f: d.frame, pk: d.peak ?? d.frame, kind: 'listen', ratio: d.ratio });
     }
     ownHeard(q, d) {
       const sr = this.sr;
@@ -414,7 +571,7 @@ const DSP = (() => {
       if (q.kind === 'ping' && this.meas) { q.round.own = d.frame; return; }
       if (q.kind === 'reply' && this.pending && this.pending.sched === q.sched) {
         this.prevDB = (d.frame - this.pending.inF) / sr; this.pending = null;
-        this.io.event('replied', { dB: this.prevDB });
+        this.io.event('replied', { dB: this.prevDB, id: this.replyId });
       }
     }
     readSyms(f, n) {
@@ -429,37 +586,66 @@ const DSP = (() => {
     runDecodes() {
       const wf = this.det.wf, sr = this.sr, add = [];
       this.decQ = this.decQ.filter(q => {
-        const n = q.kind === 'listen' ? 1 : 1 + NPAY;
-        if (wf < q.f + this.dataAt + n * this.step + 64) return true;   // not all received yet
-        const s = this.readSyms(q.f, n);
-        if (!s) return false;
-        const isMark = k => s[0].k === k && s[0].conf > 1.5;
+        const n = q.kind === 'listen' ? 5 : q.kind === 'own' ? (q.q.kind==='ping'?5:1) : 1 + NPAY;
+        if (wf < Math.max(q.f, q.pk) + this.dataAt + n * this.step + 64) return true;   // not all received yet
+        const s = this.readSyms(q.pk, n);
+        if (!s) {                                        // data no longer held: give up on it, but never leave a ping waiting
+          if (q.round) q.round.checking = false;
+          this.io.event('log', 'Missed the data after a chirp.');
+          return false;
+        }
+        const mk = readMarker(s[0], [MARK.PING, MARK.REPLY, MARK.TEST, MARK.RESULT]);
+        const isMark = k => mk && mk.mark === k;
+        if (q.kind === 'own') {
+          const o = q.q;
+          if (mk && mk.mark === o.mark && (o.kind!=='ping' || (this.meas && pingWords(this.session,this.meas.rounds.indexOf(o.round)).every((v,i)=>v===((s[i+1].k-mk.delta+128)%128))))) { this.ownHeard(o,q.d); return false; }
+          this.blanks = this.blanks.filter(b => b !== q.blank);
+          this.ownQ.push(o);
+          return false;
+        }
+        // Undo the marker's shift on the payload; if the check code fails, try one step either side.
+        const payload = dec => { const d0 = mk ? mk.delta : 0; for (const d of [d0, d0 - 1, d0 + 1]) { const v = dec(s.slice(1).map(x => ((x.k - d) % M + M) % M)); if (v) return v; } return null; };
         if (q.kind === 'result') {
-          const r = decodeResult(s.slice(1).map(x => x.k));
+          if (!this.answer || this.lastReplyF == null || this.rxTag !== q.tag) return false;
+          const r = payload(w=>decodeResult(bind(w,q.tag)));
+          if (r && (!r.mm || r.mm >= 1000000)) return false;
           if (!r) { this.io.event('log', "A result came in but didn't read cleanly."); return false; }
-          const L = this.lastResult;
-          if (!(L && L.mm === r.mm && q.f - L.f < 3 * sr)) this.io.event('remote', r);   // ignore the second copy
-          this.lastResult = { mm: r.mm, f: q.f };
+          const L = this.lastResult, key = q.tag + JSON.stringify(r);
+          if (!(L && L.key === key && q.f - L.f < 3 * sr)) this.io.event('remote', r);   // ignore the second copy
+          this.lastResult = { key, f: q.f }; this.lastReplyF=null; this.rxTag=null; this.prevDB=null;
           return false;
         }
         if (q.kind === 'listen') {
           if (this.meas) return false;
-          if (isMark(MARK.RESULT)) { add.push({ f: q.f, kind: 'result' }); return false; }
-          if (!isMark(MARK.PING)) { if (!isMark(MARK.REPLY) && !isMark(MARK.TEST)) this.io.event('log', `Heard a chirp (strength ${q.ratio.toFixed(0)}) but couldn't read its tag.`); return false; }
+          if (isMark(MARK.RESULT)) {
+            // Only a device on Listen that has just been replying takes a result (not one testing, idle or finishing).
+            if (this.answer && this.lastReplyF != null && q.f - this.lastReplyF < 20 * sr) add.push({ f: q.f, pk: q.pk, kind: 'result', tag:this.rxTag });
+            else this.io.event('log', 'Ignored a result that was not for this device.');
+            return false;
+          }
+          if (!isMark(MARK.PING)) { if (!mk) this.io.event('log', `Heard a chirp (strength ${q.ratio.toFixed(0)}) but couldn't read its tag (read ${s[0].k}, clarity ${s[0].score.toFixed(0)}).`); return false; }
+          if (!this.answer) return false;
           if (this.pending) { this.io.event('log', 'Heard a ping while still replying to the last one; skipped.'); return false; }
           // Reply exactly D after hearing the ping, carrying the gap measured on our previous reply.
-          const pay = encodeReply({ ctr: this.ctr, dB: this.prevDB });
+          const [hi,lo,n,check]=s.slice(1).map(v=>(v.k-mk.delta+128)%128);
+          const tag=hi*128+lo;
+          if (!tag || n>100 || check!==pingWords(tag,n)[3] || s.slice(1).some(v=>v.score<5)) return false;
+          if (this.rxTag && this.rxTag!==tag && q.f-this.lastReplyF<1.5*sr) return false;
+          const continuous=this.rxTag===tag && this.rxRound===n-1;
+          const pay = bind(encodeReply({ ctr:n&15, dB: continuous ? this.prevDB : null }),tag+n);
           const at = this.send(q.f + P.D * sr, MARK.REPLY, pay, { kind: 'reply' }, true);
           if (at == null) { this.io.event('log', 'Heard a ping too late to reply on time; skipped.'); return false; }
-          this.pending = { inF: q.f, sched: at };
+          this.rxTag=tag; this.rxRound=n; this.replyId=backupId(tag,n); this.pending = { inF: q.f, sched: at }; this.lastReplyF = q.f;
           this.ctr = (this.ctr + 1) & 15; this.prevDB = null;
           this.io.event('log', `Ping heard (strength ${q.ratio.toFixed(0)}); replying.`);
           return false;
         }
         // A reply to our ping.
-        const m = this.meas, r = q.round; if (!m) return false;
+        const m = this.meas, r = q.round; if (!m || !m.rounds.includes(r)) return false;
         r.checking = false;
-        const pay = decodeReply(s.slice(1).map(x => x.k));
+        const index=m.rounds.indexOf(r);
+        const pay = payload(w=>decodeReply(bind(w,this.session+index)));
+        if(pay && (pay.ctr!==(index&15) || (pay.dB!=null && (pay.dB<.45 || pay.dB>.95)))) return false;
         if (!isMark(MARK.REPLY) && !pay) { m.stray++; this.io.event('log', 'Ignored a chirp that was not a reply.'); return false; }
         r.reply = q.f; r.done = true; m.nextAt = wf + P.GAP * sr;
         const i = m.rounds.indexOf(r);
@@ -486,7 +672,7 @@ const DSP = (() => {
       // Forget own transmissions never heard (volume too low).
       this.ownQ = this.ownQ.filter(q => {
         if (wf < q.sched + 1.0 * sr) return true;
-        if (q.kind === 'reply' && this.pending && this.pending.sched === q.sched) { this.pending = null; this.io.event('log', "Didn't hear own reply; turn volume up."); }
+        if (q.kind === 'reply' && this.pending && this.pending.sched === q.sched) { this.pending = null; this.io.event('log', "Didn't hear own reply; turn volume up."); this.io.event('replied', null); }
         if (q.kind === 'test') this.io.event('test', null);
         if (q.kind === 'ping' && this.meas) q.round.lost = true;
         return false;
@@ -503,7 +689,7 @@ const DSP = (() => {
       const stop = this.verdict();
       if (stop) return this.finish(stop);
       const round = { own: null, reply: null, done: false };
-      round.sched = this.send(m.nextAt, MARK.PING, null, { kind: 'ping', round });
+      round.sched = this.send(m.nextAt, MARK.PING, pingWords(this.session,m.rounds.length), { kind: 'ping', round });
       if (round.sched == null) { m.nextAt = wf + 0.05 * sr; return; }
       m.rounds.push(round); this.progress();
     }
@@ -515,13 +701,17 @@ const DSP = (() => {
       if (!n) return this.det.wf - m.t0 > P.WAIT * this.sr ? 'silent' : null;
       if (xs.length >= P.MINPAIRS && spread(xs) <= this.tolX) return 'ok';
       if (n >= P.MAXREPLIES) return 'ok';
+      // Device B answered before but has stopped (Stop tapped, screen locked, moved out of range): finish with what we have.
+      let miss = 0; for (let i = R - 1; i >= 0 && m.rounds[i].reply == null; i--) miss++;
+      const first = m.rounds.find(r => r.reply != null);
+      if (miss >= P.MISSES || this.det.wf - first.reply > P.AFTER * this.sr) return 'lost';
       return null;
     }
     finish(why) {
       const m = this.meas, a = this.answered(), xs = this.xs(); this.meas = null;
-      const res = { why, n: a.length, pairs: xs.length, rounds: m.rounds.length, stray: m.stray };
-      if (xs.length) { res.x = median(xs); res.spreadX = spread(xs); }
-      else if (a.length) { const last = a[a.length - 1]; res.dA = (last.reply - last.own) / this.sr; }
+      const res = { unclear:m.unclear, why, n: a.length, pairs: xs.length, rounds: m.rounds.length, stray: m.stray };
+      if (xs.length) { res.x = median(xs); res.spreadX = spread(xs); res.spreadAll = Math.max(...xs) - Math.min(...xs); }
+      else if (a.length && m.rounds[m.rounds.length - 1].reply != null) { const last = a[a.length - 1]; res.id=backupId(this.session,m.rounds.length-1); res.dA = (last.reply - last.own) / this.sr; }
       this.io.event('result', res);
     }
   }
@@ -534,92 +724,270 @@ const DSP = (() => {
 
 <script>
 {
+const VERSION = 'v22 · 20 Dec 2026';   // bump on every release
 const $ = id => document.getElementById(id);
+$('ver').textContent = 'Chirp Distance ' + VERSION;
 let ctx = null, sr, phone = null, wake = null, stream = null, starting = null;
 let measuring = false, listening = false, testing = false, lastActivity = 0;
-let lastA = null;          // manual fallback: {dA, n, spread}
-let lastX = null;          // last half round-trip (s), for calibration
-let lastSpread = 0;
+let lastA = null;          // manual fallback: {dA, mode, T} captured when the measurement finished
+// The reading on screen, as captured: half round trip x (s), its spreads, source, and the pitch and temperature it was taken at.
+let cur = null, captureFit = null;
+let lastX = null, lastMode = '', busy = false, calSaved = false, role = null;   // lastX/lastMode mirror cur; busy: mic starting; calSaved: cur already used
 const IDLE_MIN = 10;       // listening turns itself off after this many idle minutes
-let st = { mode: 'high', T: 15, pts: [], prec: 'hand' };
 const TOLX = { hand: 30e-6, rest: 15e-6 };   // allowed disagreement between readings (half round trip): ~1 cm, ~5 mm
+let st = { mode: 'mid', T: 15, pts: [], prec: 'hand' };
+let hist = [];
 try { Object.assign(st, JSON.parse(localStorage.getItem('chirpdist.v1') || '{}')); } catch (e) {}
-const save = () => { try { localStorage.setItem('chirpdist.v1', JSON.stringify(st)); } catch (e) {} };
+try { hist = JSON.parse(localStorage.getItem('chirpdist.hist') || '[]'); } catch (e) {}
+if (!['mid','high'].includes(st.mode)) st.mode = 'mid';
+if (!['rest','hand'].includes(st.prec)) st.prec = 'hand';
+const fin = Number.isFinite, okT = v => fin(v) && v >= -40 && v <= 60;   // plausible air temperatures (°C)
+if (!okT(st.T)) st.T = 15;
+let rejected=false;
+const cleanPts = v => {
+  const all=Array.isArray(v)?v:[], out=[];
+  for(const mode of ['mid','high']){
+    const pts=all.filter(p=>p && p.mode===mode);
+    if(pts.length>100 || pts.some(p=>!fin(p.x)||p.x<=0||p.x>.5||!okT(p.T)||!fin(p.d)||p.d<=0) || DSP.fit(pts,15).bad) continue;
+    out.push(...pts);
+  }
+  rejected=out.length!==all.length;
+  return out;
+};
+const cleanHist = v => (Array.isArray(v) ? v : []).filter(h => h && fin(h.d) && h.d >= .0005 && h.d < 1000 && fin(h.t) && Math.abs(h.t)<8.64e15).map(h => ({ ...h, pm: fin(h.pm) ? h.pm : 0 })).slice(0, 100);
+st.pts = cleanPts(st.pts); hist = cleanHist(hist);
+const failures=new Set();
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+const noteStore = (ok,kind='settings') => {
+  if(ok) failures.delete(kind); else failures.add(kind);
+  $('histNote').hidden=!failures.size;
+  if(!ok)log('Storage unavailable. Copy readings before leaving.');
+};
+const readSettings = ()=>{try{return JSON.parse(localStorage.getItem('chirpdist.v1')||'{}')||{}}catch{return {}}};
+let savedPts=JSON.stringify(readSettings().pts||[]);
+const save = (field='mode') => {
+  const latest=readSettings();
+  if(field==='pts' && JSON.stringify(latest.pts||[])!==savedPts){ noteStore(false,'pts'); return false; }
+  const next={mode:st.mode,T:st.T,prec:st.prec,pts:st.pts,...latest,[field]:st[field]};
+  const ok=store('chirpdist.v1',next);
+  if(ok && field==='pts'){st.pts=cleanPts(st.pts);savedPts=JSON.stringify(next.pts); rejected=false;}
+  noteStore(ok,field);return ok;
+};
+// Every new reading has its own key. Clearing only removes the IDs that were confirmed.
+const prefix='chirpdist.row.', legacy='chirpdist.hist', pendingRows=new Map();
+function rows(){
+  let a=[];
+  try{
+    try{a=cleanHist(JSON.parse(localStorage.getItem(legacy)||'[]')).map((h,i)=>({...h,id:'old-'+i}))}catch{}
+    for(const k of Object.keys(localStorage)) if(k.startsWith(prefix)){
+      try{const h=cleanHist([JSON.parse(localStorage.getItem(k))])[0]; if(h)a.push({...h,id:k});}catch{}
+    }
+  }catch{}
+  return [...pendingRows.values(),...a].sort((a,b)=>b.t-a.t || (b.order||0)-(a.order||0) || b.id.localeCompare(a.id));
+}
+let serial=0;
+hist=rows().slice(0,100);
+function removeRows(list){
+  try{
+    if(list.some(h=>h.id.startsWith('old-')))localStorage.removeItem(legacy);
+    for(const h of list){if(h.id.startsWith(prefix))localStorage.removeItem(h.id);pendingRows.delete(h.id);}
+    noteStore(true,'clear');return true;
+  }catch{noteStore(false,'clear');return false;}
+}
 $('mode').value = st.mode; $('temp').value = st.T; $('prec').value = st.prec;
 
 const log = s => { const el = $('log'); el.textContent = (new Date().toLocaleTimeString() + '  ' + s + '\n' + el.textContent).slice(0, 6000); };
-const temp = () => { const v = parseFloat($('temp').value); return isFinite(v) ? v : 15; };
-const hero = (label, big, sub) => { $('heroLabel').textContent = label; $('dist').textContent = big; $('distSub').textContent = sub; };
+const temp = () => st.T;                                            // last valid temperature entered
+// Whole-field numbers only: '10xyz' is not 10. A comma works as the decimal point.
+const num = s => { s = String(s).trim().replace(',', '.'); return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : NaN; };
+const readTemp = () => { const v = num($('temp').value); return okT(v) ? v : null; };
+const tol = () => TOLX[st.prec] || TOLX.hand;
+const calPts = (mode = st.mode) => st.pts.filter(p => p.mode === mode);      // calibration is kept per pitch setting
+const calFit = (mode = st.mode) => DSP.fit(calPts(mode), temp());
+
+// ---------- Display ----------
+// value: metres (final results only) | word: status word. With neither, the display says Ready.
+function show({ label = 'Distance', value = null, word = null, sub = '', tags = [], warn = false }) {
+  $('heroLabel').textContent = label;
+  const d = $('dist');
+  d.className = value != null ? '' : 'word';
+  $('num').textContent = value != null ? value.toFixed(3) : word || 'Ready';
+  const t = $('tags'); t.textContent = '';
+  for (const [txt, cls] of tags) { const s = document.createElement('span'); s.textContent = txt; if (cls) s.className = cls; t.append(s); }
+  $('distSub').textContent = sub; $('distSub').classList.toggle('warn', warn);
+}
+const setSub = (s, warn = false) => { $('distSub').textContent = s; $('distSub').classList.toggle('warn', warn); };
+// Keep a finished distance on screen with a new note; otherwise go back to Ready.
+const settle = s => { if ($('dist').className === 'word') show({ sub: s }); else setSub(s); };
+const tip = s => { $('tipText').textContent = s; };
 
 function render(statusText) {
   const s = $('status');
-  s.textContent = statusText || (measuring ? 'Measuring' : listening ? 'Listening' : ctx ? 'On' : 'Off');
-  s.classList.toggle('on', !!(measuring || listening));
-  $('measureBtn').textContent = measuring ? 'Cancel' : 'Measure';
-  $('measureBtn').disabled = listening;     // one role at a time
-  $('listenBtn').disabled = measuring;
-  $('listenBtn').textContent = listening ? 'Stop listening' : 'Listen and reply';
+  s.textContent = statusText || (busy ? 'Starting' : measuring ? 'Measuring' : listening ? 'Listening' : testing ? 'Testing' : ctx ? 'Mic on' : 'Mic off');
+  s.className = measuring || testing ? 'on' : listening ? 'on b' : '';
+  const a = $('measureBtn'), b = $('listenBtn');
+  a.innerHTML = '<strong>Device A</strong><b>' + (measuring ? 'Cancel' : 'Measure') + '</b>';
+  b.innerHTML = '<strong>Device B</strong><b>' + (busy && !measuring ? 'Cancel' : listening ? 'Stop' : 'Listen') + '</b>';
+  a.classList.toggle('active', measuring); b.classList.toggle('active', listening);
+  a.disabled = listening || testing || (busy && !measuring); b.disabled = measuring || testing;   // one role at a time
+  $('testBtn').disabled = measuring || listening || testing || busy;
+  $('prec').disabled = measuring || testing || busy;
+  $('mode').disabled = measuring || testing || listening || busy;
+  $('temp').disabled = $('known').disabled = $('calClear').disabled = measuring;   // these feed the result being measured
+  $('calAdd').disabled = busy || measuring || !cur || calSaved || $('dist').className==='word' || !!cur.dropped || !!cur.lost || cur.src!=='';
+  a.setAttribute('aria-pressed', measuring); b.setAttribute('aria-pressed', listening);
+  $('bar').className = measuring ? 'run' : '';
+  tip(listening ? 'Keep this page open while listening.' : measuring ? 'Keep both devices still.' : role === 'A' && hist.length ? 'Leave device B listening to measure again.' : 'Turn up the volume and keep both devices still.');
+}
+
+// ---------- Readings ----------
+const pad = n => String(n).padStart(2, '0');
+const stamp = t => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+function addHist(e) {
+  if(!usable(e.d))return;
+  const t=Date.now(),id=prefix+t+'.'+(++serial)+'.'+Math.random().toString(36).slice(2);
+  const row={t,id,order:serial,...e};
+  if(!store(id,row))pendingRows.set(id,row);
+  else for(const [key,unsaved] of pendingRows)if(store(key,unsaved))pendingRows.delete(key);
+  noteStore(!pendingRows.size,'history');
+  const all=rows();hist=all.slice(0,100);
+  const stale=all.slice(100).filter(h=>h.id.startsWith(prefix)&&!pendingRows.has(h.id));
+  if(hist.length===100 && hist.every(h=>h.id.startsWith(prefix)) && !pendingRows.size){
+    const obsolete=all.slice(100).find(h=>h.id.startsWith('old-'));
+    if(obsolete)stale.push(obsolete);
+  }
+  if(stale.length)removeRows(stale);
+  renderHist();
+}
+// The variation sent between devices tops out at 31 mm, so a received 31 means "31 or more".
+const fromA = h => h.src === 'remote' || h.src === 'remote-varied';
+const quality = h => h.src === 'typed' ? 'Manual' : h.src === 'single' || h.pm === 0 ? 'Single reading' : fromA(h) && h.pm >= 31 ? '≥31 mm' : `±${h.pm} mm`;
+function renderHist() {
+  const ul = $('hist'); ul.textContent = '';
+  for (const h of hist) {
+    const li = document.createElement('li'), d = new Date(h.t);
+    const t = document.createElement('span'); t.className = 't'; t.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}\n${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+    const v = document.createElement('span'); v.className = 'd'; v.textContent = h.d.toFixed(3) + ' m';
+    const x = document.createElement('span'); x.className = 'x'; x.textContent = quality(h);
+    const e = document.createElement('em');
+    e.textContent = [fromA(h) ? 'From device A' : '', h.src === 'varied' || h.src === 'remote-varied' ? 'Check again' : '', h.cal ? '' : 'Uncalibrated'].filter(Boolean).join(' · ');
+    if (!h.cal) e.className = 'warn';
+    if (e.textContent) x.append(e);
+    li.append(t, v, x); ul.append(li);
+  }
+  $('history').hidden = !hist.length; ul.scrollTop = 0;
 }
 
 // ---------- Audio on/off ----------
 const WORKLET = `class C extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1024);this.n=0;this.f=0}
 process(i){const c=i[0]&&i[0][0];if(!c)return true;
 if(this.n&&currentFrame!==this.f+this.n)this.flush();if(!this.n)this.f=currentFrame;
-this.b.set(c,this.n);this.n+=c.length;if(this.n>=1024)this.flush();return true}
+for(let k=0;k<c.length;){if(!this.n)this.f=currentFrame+k;const size=Math.min(1024-this.n,c.length-k);this.b.set(c.subarray(k,k+size),this.n);this.n+=size;k+=size;if(this.n===1024)this.flush()}return true}
 flush(){this.port.postMessage({f:this.f,d:this.b.slice(0,this.n)});this.n=0}}
 registerProcessor('cap',C)`;
 
+let gen = 0;                 // bumped whenever audio is switched off; a start that began earlier gives up
+const CANCELLED = new Error('cancelled');
+let pend = null;             // microphone stream and audio context of a start still in progress
 function audioOn() {
   if (ctx) return Promise.resolve(true);
   if (starting) return starting;
-  starting = (async () => {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
-    const c = new AudioContext({ latencyHint: 'interactive' });
-    await c.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+  busy = true; render();
+  const g = gen, my = pend = { stream: null, c: null }; let c = null, deadline = null;
+  const alive = () => { if (g !== gen || document.visibilityState === 'hidden') throw CANCELLED; };
+  const p = (async () => {
+    my.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    alive();
+    // Permission granted: the rest should take a moment. If the audio system hangs, give up rather than hold the mic.
+    const late = new Promise((_, no) => { deadline = setTimeout(() => no(Object.assign(new Error('start timeout'), { name: 'StartTimeout' })), 8000); });
+    late.catch(() => {});
+    const step = x => Promise.race([x, late]);
+    c = my.c = new AudioContext({ latencyHint: 'interactive' });
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+    try { await step(c.audioWorklet.addModule(url)); } finally { URL.revokeObjectURL(url); }
+    alive();
+    if (DSP.MODES.mid.f1 > c.sampleRate * 0.45) throw Object.assign(new Error('rate'), { name: 'LowRate', rate: c.sampleRate });
     const node = new AudioWorkletNode(c, 'cap', { numberOfInputs: 1, numberOfOutputs: 1 });
     const mute = c.createGain(); mute.gain.value = 0;
-    c.createMediaStreamSource(stream).connect(node); node.connect(mute).connect(c.destination);
-    await c.resume();
-    ctx = c; sr = c.sampleRate; newPhone();
-    node.port.onmessage = e => { if (phone && ctx === c) phone.onAudio(e.data.f, e.data.d); };
+    c.createMediaStreamSource(my.stream).connect(node); node.connect(mute).connect(c.destination);
+    await step(c.resume());
+    alive();
+    stream=my.stream;ctx = c; sr = c.sampleRate; newPhone(); lastChunk = Date.now(); pend = null;
+    node.port.onmessage = e => { lastChunk = Date.now(); if (phone && ctx === c) phone.onAudio(e.data.f, e.data.d); };
+    c.onstatechange = () => { if (ctx === c && c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {}); };
     keepAwake();
     log(`Microphone on (${sr} Hz, ${st.mode} pitch).`);
     return true;
   })().catch(e => {
-    try { stream && stream.getTracks().forEach(t => t.stop()); } catch (x) {}
-    stream = null;
-    hero('Distance', '—', 'Could not use the microphone: ' + e.message + '. Allow it, and open the page from its https address.');
+    try { my.stream && my.stream.getTracks().forEach(t => t.stop()); } catch (x) {}
+    try { c && c.close().catch(() => {}); } catch (x) {}
+    if (stream === my.stream) stream = null;
+    if (pend === my) pend = null;
+    if (g!==gen || e === CANCELLED) { log('Microphone start cancelled.'); return false; }   // whoever cancelled has already reset the screen
+    cur=null;lastX=null;show({ label: 'Microphone', word: 'Unavailable', warn: true, sub: e.name === 'NotAllowedError' ? 'Allow microphone access in your browser, then try again.'
+      : e.name === 'LowRate' ? `Audio is running at ${e.rate} Hz, too low for chirps. Disconnect any Bluetooth headset and try again.`
+      : e.name === 'StartTimeout' ? "The audio didn't start. Close other apps using the microphone and try again."
+      : 'Open the page from its https address and check the microphone is free.' });
     log('Microphone failed: ' + e);
     return false;
-  }).finally(() => { starting = null; });
-  return starting;
+  }).finally(() => { clearTimeout(deadline); if (starting === p) { starting = null; busy = false; render(); } });
+  starting = p;
+  return p;
 }
 
 // Release the microphone completely: stop the mic, close audio, let the screen sleep.
 function audioOff(why) {
-  if (!ctx) return;
+  gen++;                      // also cancels a start still in progress
+  clearTimeout(offTimer); clearTimeout(testTimer); clearTimeout(playTimer);
+  if (testing) $('testOut').textContent = 'Test stopped.';
+  if (!ctx) {
+    const was = measuring || listening || testing || starting;
+    if (pend) {               // a start in progress: release what it already has straight away
+      try { pend.stream && pend.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      try { pend.c && pend.c.close().catch(() => {}); } catch (e) {}
+      pend = null; stream = null;
+    }
+    starting = null; busy = false;
+    if (why && was) settle(why);
+    measuring = listening = testing = false; render(); return;
+  }
   try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) {}
-  try { ctx.close(); } catch (e) {}
-  try { wake && wake.release(); } catch (e) {}
+  try { ctx.close().catch(() => {}); } catch (e) {}
+  try { wake && wake.release().catch(() => {}); } catch (e) {}
   ctx = null; stream = null; phone = null; wake = null;
   measuring = false; listening = false; testing = false;
   $('aCard').hidden = lastA == null;
-  if (why) hero('Distance', $('dist').textContent, why);
+  if (why) settle(why);
   render(); log('Microphone off.');
 }
 
-// After a measurement or test, turn the mic off unless this phone is listening, once our last sound has finished playing.
+// After a measurement or test, turn the mic off unless this device is listening, once our last sound has finished.
+let offTimer = null, testTimer = null, playTimer=null;
 function offWhenDone(endFrame) {
+  clearTimeout(offTimer);
   if (listening || !ctx) return;
-  const wait = endFrame != null ? Math.max(0, endFrame / sr - ctx.currentTime) + 0.3 : 0;
-  setTimeout(() => { if (!listening && !measuring && !testing) audioOff(); }, wait * 1000);
+  const end = Math.max(endFrame ?? 0, phone ? phone.txUntil : 0);
+  const wait = Math.max(0, end / sr - ctx.currentTime) + 0.3;
+  offTimer = setTimeout(() => { if (!listening && !measuring && !testing) audioOff(); }, wait * 1000);
 }
 
-async function keepAwake() { try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
+let lastChunk = 0;
+setInterval(() => {
+  if (!ctx || !(measuring || listening || testing)) return;
+  const idle = Date.now() - lastChunk;
+  if (idle > 1500) ctx.resume().catch(() => {});
+  if (idle > 4000) { log('Audio stopped arriving; microphone turned off.'); audioOff('Audio stopped. Another app may have taken the microphone. Tap again to restart.'); }
+}, 1000);
+
+async function keepAwake() {
+  const c = ctx;
+  try { const w = await navigator.wakeLock.request('screen'); if (ctx === c && c) wake = w; else w.release(); } catch (e) {}
+}
 
 function newPhone() {
-  if (DSP.MODES[st.mode].f1 > sr * 0.45) { st.mode = 'mid'; $('mode').value = 'mid'; log('Sample rate too low for high pitch; using mid.'); }
-  phone = new DSP.Phone(sr, st.mode, io, { tolX: TOLX[st.prec] || TOLX.hand });
+  if (DSP.MODES[st.mode].f1 > sr * 0.45) { st.mode = 'mid'; $('mode').value = 'mid'; save(); renderSet(); renderCal(); log('Sample rate too low for high pitch; using mid.'); }
+  phone = new DSP.Phone(sr, st.mode, io, { tolX: tol() });
+  phone.answer = listening;
 }
 
 // ---------- Events from the measuring logic ----------
@@ -634,131 +1002,273 @@ const io = {
   },
   event(type, d) {
     if (type === 'log') return log(d);
+    if(type==='echo'){tip('Possible echo. Move clear of walls and keep a clear path between devices.');return;}
     if (type === 'test') {
-      $('testOut').textContent = d ? `Heard itself ${d.ratio > 20 ? 'clearly' : 'weakly'} (strength ${d.ratio.toFixed(0)}), loop delay ${d.ms.toFixed(0)} ms.` : "Didn't hear itself. Turn media volume up, or try mid pitch.";
+      if(!testing)return;
+      $('testOut').textContent = d ? `Heard itself ${d.ratio > 20 ? 'clearly' : 'weakly'} · loop ${d.ms.toFixed(0)} ms` : "Didn't hear itself. Turn the volume up, or use Mid pitch.";
       log(d ? `Self-test: strength ${d.ratio.toFixed(0)}, loop delay ${d.ms.toFixed(0)} ms.` : "Self-test: didn't hear itself.");
-      if (testing) { testing = false; offWhenDone(); }
+      clearTimeout(testTimer);
+      if (testing) { testing = false; render(); offWhenDone(); }
       return;
     }
     if (type === 'replied') {
       lastActivity = Date.now();
-      $('aCard').hidden = true; lastA = null; lastX = null; $('calAdd').disabled = true;
-      hero('This phone is listening', 'Replying', `Timing sent back by sound. Backup number, only if the other phone asks: ${(d.dB * 1000).toFixed(3)}`);
+      $('aCard').hidden = true; lastA = null; cur = null; lastX = null; render();
+      if (!d) { show({ label: 'Device B', word: 'Replying', warn: true, sub: "This device couldn't hear its own reply, so it has no backup number. Turn the media volume up." }); return; }
+      show({ label: 'Device B', word: 'Replying', tags: [[`Backup ${d.id ? d.id+" " : ""}${(d.dB * 1000).toFixed(3)}`, '']], sub: 'The backup number is only needed if device A asks for it.' });
       return;
     }
     if (type === 'remote') {
+      if(!usable(d.mm/1000))return;
       lastActivity = Date.now();
-      $('aCard').hidden = true; lastA = null; lastX = null; $('calAdd').disabled = true;
-      hero('Measured by the other phone', (d.mm / 1000).toFixed(3) + ' m', `±${Math.max(d.pmMm / 10, 0.1).toFixed(1)} cm ping-to-ping · ${d.cal ? 'calibrated' : 'not calibrated'} on that phone`);
-      log(`Received the other phone's result: ${(d.mm / 1000).toFixed(3)} m.`);
+      $('aCard').hidden = true; lastA = null; cur = null; lastX = null; render();
+      const pm = d.pmMm;
+      show({ value: d.mm / 1000, tags: [[pm === 0 ? 'Single reading' : pm >= 31 ? 'Variation ≥31 mm' : `Variation ±${pm} mm`, ''], d.cal ? ['Calibrated', 'ok'] : ['Uncalibrated', 'warn'], ['From device A', '']],
+        sub: d.varied ? 'Readings varied on device A. Measure again to check.' : pm === 0 ? 'Based on a single reading. Measure again to check.' : 'Listening for the next measurement.', warn: !!d.varied || pm === 0 });
+      addHist({ d: d.mm / 1000, pm, cal: d.cal, src: d.varied ? 'remote-varied' : 'remote' });
+      log(`Received result: ${(d.mm / 1000).toFixed(3)} m.`);
       return;
     }
     if (type === 'progress') {
-      if (!d.round) { hero('Distance', '…', 'Pinging. Hold both phones still.'); return; }
-      if (!d.n) { render('Waiting'); hero('Distance', '…', 'Pinging until the other phone answers. Tap Listen on it if you haven\'t.'); return; }
-      render(`Ping ${d.round}`);
-      if (d.x != null) { const f = DSP.fit(st.pts, temp()); hero('Distance', (f.a * d.x + f.b).toFixed(3) + ' m', `Checking… ${d.pairs} reading${d.pairs === 1 ? '' : 's'} so far`); }
-      else hero('Distance', '…', 'Other phone answering. Hold still…');
+      if (!d.round) { show({ label: 'Device A', word: 'Measuring', sub: 'Keep both devices still.' }); return; }
+      if (!d.n && d.round >= 2) { render('Waiting for B'); show({ label: 'Device A', word: 'Waiting', sub: 'Tap Listen on device B. This device keeps trying for up to a minute.' }); return; }
+      render('Measuring');
+      if (!d.n) { show({ label: 'Device A', word: 'Measuring', sub: 'Keep both devices still.' }); return; }
+      if (d.pairs) show({ label: 'Device A', word: 'Checking', sub: `${d.pairs} reading${d.pairs === 1 ? '' : 's'} so far. Keep both devices still.` });
+      else show({ label: 'Device A', word: 'Measuring', sub: 'Device B is replying. Keep both devices still.' });
       return;
     }
     if (type === 'result') return result(d);
   },
 };
 
-function show(x, spreadX, note) {
-  const f = DSP.fit(st.pts, temp()), d = f.a * x + f.b, pm = Math.max(f.a * spreadX / 2, 0.001);
-  lastX = x; lastSpread = spreadX; $('calAdd').disabled = false;
-  hero('Distance', d.toFixed(3) + ' m', `±${(pm * 100).toFixed(1)} cm ping-to-ping · ` + (f.cal ? 'calibrated' : 'not calibrated: expect a few cm offset') + (note ? ' · ' + note : ''));
-  return { mm: Math.round(d * 1000), pmMm: Math.round(pm * 1000), cal: !!f.cal };
+// Distance for the captured reading, using the calibration for the pitch it was taken at and today's temperature.
+function figures(c) {
+  const f = c.fit || calFit(c.mode), d = f.a * c.x + f.b, pm = Math.max(Math.round(f.a * c.spreadX / 2 * 1000), 1);
+  return { f, d, pm, cal: f.cal && !f.bad };
 }
+// Show the captured reading. note: extra text for a recalculation. Returns what is sent to device B.
+function present(note) {
+  const c = cur, { f, d, pm, cal } = figures(c), src = c.src;
+  lastX = c.x; lastMode = c.mode;
+  const tags = [[src === 'typed' ? 'Manual entry' : src === 'single' ? 'Single reading' : `Variation ±${pm} mm`, ''], f.bad ? ['Check calibration', 'warn'] : cal ? ['Calibrated', 'ok'] : ['Uncalibrated', 'warn']];
+  const warn = c.dropped || src === 'varied' || src === 'single' || c.lost || !!f.bad;
+  const sub = (note ? note+' ' : '') + (c.mode==='high' ? 'High pitch is sensitive to nearby surfaces. ' : '') + (c.lost ? 'Device B stopped answering, so this used fewer readings. Measure again to check.'
+    : src === 'varied' ? 'Readings varied. Measure again to check.' : src === 'single' ? 'Based on a single reading. Measure again to check.'
+    : f.bad ? "The saved calibration lengths don't agree. Check them in Calibration."
+    : c.dropped ? 'One reading disagreed with the rest and was left out.'
+    : !cal ? 'Check against a tape before relying on this distance.' : 'Leave device B listening to measure again.');
+  show({ value: d, tags, sub, warn });
+  render();
+  return { d, mm: Math.round(d * 1000), pmMm: src === 'single' ? 0 : pm, cal: !!cal, varied: src === 'varied' || !!c.dropped || !!c.lost };
+}
+// Reject anything that can't be a real distance before it is shown, saved or sent.
+const usable = d => fin(d) && Math.round(d*1000)>0 && Math.round(d*1000)<1000000;
 
 function result(r) {
   measuring = false; render();
-  log(`Measured: ${r.n} of ${r.rounds} pings answered, ${r.pairs || 0} complete readings` + (r.stray ? `, ${r.stray} stray chirps` : ''));
-  lastX = null; $('calAdd').disabled = true;
+  log(`Measured: ${r.n} of ${r.rounds} chirps answered, ${r.pairs || 0} complete readings` + (r.stray ? `, ${r.stray} stray chirps` : ''));
+  cur = null; lastX = null; render();
+  if(r.unclear && (r.x==null || r.pairs<2)){
+    show({word:'Check path',warn:true,sub:'Possible echo. Move both devices clear of surfaces and try again.'});return offWhenDone();
+  }
   if (r.x != null) {
     $('aCard').hidden = true; lastA = null;
-    if (r.x <= 0 || r.x > 0.5) { hero('Distance', '—', "Readings didn't make sense. Try again."); return offWhenDone(); }
-    const out = show(r.x, r.spreadX, r.pairs < 2 ? 'only one reading, consider measuring again' : r.spreadX > (TOLX[st.prec] || TOLX.hand) ? 'readings varied, consider measuring again' : '');
+    if (r.x <= 0 || r.x > 0.5) { show({ sub: "Readings didn't make sense. Try again.", warn: true }); return offWhenDone(); }
+    const c = { fit:captureFit, x: r.x, spreadX: r.spreadX, src: r.pairs < 2 ? 'single' : r.spreadX > tol() ? 'varied' : '', mode: st.mode, T: st.T,
+      lost: r.why === 'lost', dropped: r.spreadAll != null && r.spreadAll > r.spreadX + tol() };
+    const d = figures(c).d;
+    if (!usable(d)) { show({ sub: d <= 0 ? `Worked out as ${d.toFixed(3)} m: too close to measure, or the calibration is wrong.` : "Couldn't work out a sensible distance. Check calibration and temperature.", warn: true }); return offWhenDone(); }
+    cur = c; calSaved = false;
+    const out = present();
+    addHist({ d: out.d, pm: out.pmMm, cal: out.cal, src: c.src || (c.dropped||c.lost?'varied':'here') });
     const end = phone && phone.sendResult(out);
-    if (end == null) log("Couldn't send the result to the other phone.");
+    if (end == null) log("Couldn't send the result to the other device.");
     return offWhenDone(end);
   }
-  if (r.dA != null) {
-    lastA = { dA: r.dA, n: r.n, spread: 0 };
-    $('aCard').hidden = false; $('bNum').value = '';
-    $('aInfo').textContent = `${(r.dA * 1000).toFixed(3)} ms (last ping)`;
-    hero('Distance', '?', 'Type the backup number from the other phone below.');
-    $('aMsg').textContent = '';
+  if (r.dA != null && r.dA>.45) {
+    lastA = { fit:captureFit || calFit(), id:r.id, dA: r.dA, mode: st.mode, T: st.T };
+    $('aCard').hidden = false; $('bNum').value = ''; $('aMsg').textContent = '';
+    show({ label: 'Device A', word: 'Check reply', sub: r.id ? 'Use the full number starting with '+r.id+' on device B. If it differs, measure again.' : "Enter the backup number from B.", warn: true });
     return offWhenDone();
   }
-  hero('Distance', '—', r.why === 'deaf' ? "This phone couldn't hear its own pings. Turn media volume up."
-    : r.stray ? 'Other chirps got in the way. Did both phones tap Measure? Try again.'
-    : 'No reply after a minute. Is the other phone on Listen, in the same pitch mode, with volume up, and close enough?');
+  show({ warn: true, sub: r.why === 'deaf' ? "This device couldn't hear its own chirps. Turn the media volume up."
+    : r.why === 'lost' ? 'Device B stopped answering. Check it is still on Listen, then measure again.'
+    : r.stray >= 3 ? 'Both devices are on Measure. Set the other one to Listen.'
+    : 'No answer after a minute. Tap Listen on device B, check both use the same pitch, turn the volume up and try closer.' });
   offWhenDone();
 }
 
-function manual() {
-  if (!lastA) return;
-  const v = parseFloat($('bNum').value.replace(',', '.'));
-  if (!isFinite(v)) { $('dist').textContent = '?'; return; }
-  const x = (lastA.dA - v / 1000) / 2;
-  if (x <= 0 || x > 0.5) { $('dist').textContent = '?'; $('aMsg').textContent = "That number doesn't fit this measurement. Check it was typed correctly."; $('calAdd').disabled = true; return; }
-  $('aMsg').textContent = ''; show(x, lastA.spread, 'from typed number');
+function typed() {
+  if (!lastA || measuring || busy || listening) return;
+  let raw = $('bNum').value.trim().replace(',', '.').replace(/\s/g,'');
+  if(lastA.id){
+    if(raw.length!==9 || !raw.startsWith(lastA.id)){$('aMsg').textContent='Enter all five digits before the decimal, starting with '+lastA.id+'.';return;}
+    raw=raw.slice(2);
+  }
+  if (!/^\d+\.\d{3}$/.test(raw)) { $('aMsg').textContent = 'Enter the number exactly as shown on device B, with all three decimal places.'; return; }
+  // B's number is its reply delay (450 ms) plus its own sound delay, so it lies between 450 ms and A's own figure.
+  const dB = Number(raw) / 1000, x = (lastA.dA - dB) / 2;
+  if (!(dB >= DSP.P.D && dB<=DSP.P.D+DSP.P.OWN && x > 0 && x <= 0.5)) { $('aMsg').textContent = `That number does not match the timing. Check device B or measure again.`; return; }
+  const c = { fit:lastA.fit, x, spreadX: 0, src: 'typed', mode: lastA.mode, T: lastA.T };
+  const d = figures(c).d;
+  if (!usable(d)) { $('aMsg').textContent = `That gives ${d.toFixed(3)} m, which can't be right. Check the number and the calibration.`; return; }
+  lastA = null; $('aCard').hidden = true; $('aMsg').textContent = '';
+  cur = c; calSaved = false;
+  const out = present(cur.T!==st.T?'Computed at the captured temperature of '+cur.T+' °C.':'');
+  addHist({ d: out.d, pm: out.pmMm, cal: out.cal, src: 'typed' });
 }
 
 function renderCal() {
-  const f = DSP.fit(st.pts, temp());
-  $('calState').textContent = f.cal ? '· set' : '· not set';
-  $('calList').textContent = st.pts.length ? `${st.pts.map(p => p.d.toFixed(3) + ' m').join(', ')}. Sound speed ${f.a.toFixed(1)} m/s, offset ${(f.b * 100).toFixed(1)} cm.` : '';
+  const f = calFit(), cs = $('calState'); $('calSummary').classList.remove('warnText');
+  cs.textContent = f.bad ? 'Check' : f.cal ? 'Set' : 'Not set'; cs.className = 'state ' + (f.cal && !f.bad ? 'ok' : 'warn');
+  const pitch = st.mode === 'mid' ? 'mid' : 'high';
+  $('calSummary').textContent = f.bad ? `The saved lengths don't agree with each other, so no correction is applied. Check them, or clear and redo.` : f.cal ? `For ${pitch} pitch: speed of sound ${f.a.toFixed(1)} m/s · offset ${(f.b * 1000).toFixed(0)} mm${f.cal < 2 ? '. Use lengths at least 5 m apart to adjust the scale.' : '.'}` : `Not calibrated for ${pitch} pitch. Readings may be a few centimetres out.`;
+  if(rejected){cs.textContent='Check';cs.className='state warn';$('calSummary').textContent+=' Invalid older calibration ignored. Check each pitch against a tape.';}
+  const l = $('calList'); l.textContent = '';
+  for (const p of calPts()) { const s = document.createElement('span'); s.textContent = p.d.toFixed(3) + ' m'; l.append(s); }
+  $('calClear').hidden = !calPts().length;
 }
-const redisplay = () => { if (lastX != null) show(lastX, lastSpread); };
+function renderSet() {
+  $('setState').textContent = (st.mode === 'mid' ? 'Mid' : 'High') + ' · ' + (st.prec === 'rest' ? 'Resting' : 'Handheld') + ' · ' + temp() + ' °C';
+}
+// Recalculate the reading on screen after a calibration or temperature change, and say so (the saved reading stays as it was).
+const redisplay = why => { if(cur){
+  cur.fit=null;
+  if(!usable(figures(cur).d)){cur=null;lastX=null;show({warn:true,sub:'Recalculation outside the usable range. Check calibration and measure again.'});render();return;}
+  present((why ? 'Recalculated for the '+why+'. The saved reading is unchanged. ' : '')+(cur.mode!==st.mode?'Taken at '+cur.mode+' pitch.':''));
+} };
 
 // ---------- Buttons ----------
 $('measureBtn').onclick = async () => {
   if (measuring) {
     if (phone) phone.cancel();
-    measuring = false; render(); hero('Distance', '—', 'Measurement cancelled.'); log('Measurement cancelled.'); offWhenDone(); return;
+    if (!ctx) { audioOff(); show({ sub: 'Measurement cancelled.' }); log('Measurement cancelled.'); return; }   // still starting: release the mic now
+    measuring = false; render(); show({ sub: 'Measurement cancelled.' }); log('Measurement cancelled.'); offWhenDone(); return;
   }
-  measuring = true; render(); $('aCard').hidden = true; lastA = null; lastX = null; $('calAdd').disabled = true;
-  hero('Distance', '…', 'Turning the microphone on…');
-  if (!(await audioOn())) { measuring = false; render(); return; }
+  clearTimeout(offTimer);
+  captureFit=null; measuring = true; role = 'A'; $('aCard').hidden = true; lastA = null; cur = null; lastX = null; render();
+  show({ label: 'Device A', word: 'Starting', sub: 'Turning the microphone on…' });
+  const g = gen;
+  if (!(await audioOn())) { if (g === gen) { measuring = false; render(); } return; }
+  if (g !== gen || !measuring) { offWhenDone(); return; }    // cancelled while the microphone was starting
+  captureFit=calFit();
   if (!phone.measure()) { measuring = false; render(); log('Busy replying; try again in a moment.'); offWhenDone(); return; }
   render();
 };
 $('listenBtn').onclick = async () => {
-  if (listening) { listening = false; render(); if (!measuring) audioOff(); hero('Distance', '—', 'Stopped listening.'); return; }
-  if (!(await audioOn())) return;
-  listening = true; lastActivity = Date.now(); render();
-  hero('This phone is listening', 'Ready', 'Waiting for the other phone to tap Measure. It will reply by itself.');
+  if(busy && !measuring){audioOff();show({sub:'Microphone start cancelled.'});return;}
+  if(measuring || testing)return;
+  if (listening) { listening = false; if (phone) phone.answer = false; render(); if (!measuring) audioOff(); settle('Listening stopped.'); return; }
+  clearTimeout(offTimer);
+  cur=null;lastX=null;lastA=null;$('aCard').hidden=true;
+  if (!ctx) show({ label: 'Device B', word: 'Starting', sub: 'Turning the microphone on…' });
+  const g = gen;
+  if (!(await audioOn()) || g !== gen) return;
+  $('aCard').hidden = true; lastA = null; cur = null; lastX = null;
+  listening = true; role = 'B'; phone.answer = true; lastActivity = Date.now(); render();
+  show({ label: 'Device B', word: 'Listening', sub: 'Tap Measure on device A. This device replies by itself.' });
 };
-$('bNum').oninput = manual;
+$('bNum').oninput = () => { $('aMsg').textContent = ''; };
+$('bNum').onkeydown = e => { if (e.key === 'Enter') typed(); };
+$('applyBackup').onclick = typed;
 $('testBtn').onclick = async () => {
-  if (measuring || testing) return;
+  if (measuring || testing || busy || listening) return;
   const wasOn = !!ctx;
-  if (!(await audioOn())) return;
-  testing = !wasOn; $('testOut').textContent = 'Listening for itself…';
-  setTimeout(() => phone && phone.selfTest(), wasOn ? 0 : 300);
+  clearTimeout(offTimer);
+  const g = gen;
+  if (!(await audioOn()) || g !== gen) return;
+  testing = true; render(); $('testOut').textContent = 'Listening for itself…';
+  const fail = msg => { if (!testing) return; testing = false; $('testOut').textContent = msg; log('Self-test: ' + msg); render(); offWhenDone(); };
+  playTimer=setTimeout(() => { if (!testing || g!==gen) return; if (!(phone && phone.selfTest())) fail("Couldn't play the test chirp."); }, wasOn ? 0 : 300);
+  testTimer = setTimeout(() => fail("Didn't hear itself. Turn the volume up, or use Mid pitch."), 4000);
 };
 $('mode').onchange = () => {
-  st.mode = $('mode').value; save();
+  if(measuring || testing || listening || busy){$('mode').value=st.mode;return;}
+  if(ctx && phone && phone.txUntil>ctx.currentTime*sr){$('mode').value=st.mode;setSub('Finishing the transmission. Change pitch in a moment.');return;}
+  calArm=0;$('calClear').textContent='Clear calibration';
+  st.mode = $('mode').value; save(); renderSet(); renderCal();
+  if (cur && $('dist').className !== 'word' && cur.mode !== st.mode) setSub(`Pitch changed. The reading shown was taken at ${cur.mode} pitch.`);
   if (ctx) { newPhone(); measuring = false; render(); log('Switched to ' + st.mode + ' pitch.'); }
 };
-$('prec').onchange = () => { st.prec = $('prec').value; save(); if (ctx && !measuring) newPhone(); };
-$('temp').oninput = () => { st.T = temp(); save(); renderCal(); redisplay(); };
-$('calAdd').onclick = () => {
-  const d = parseFloat($('known').value.replace(',', '.'));
-  if (!(d > 0) || lastX == null) { $('calList').textContent = 'Enter the known distance first, after a measurement.'; return; }
-  st.pts.push({ x: lastX, d, T: temp() }); save(); renderCal(); redisplay();
+$('prec').onchange = () => { st.prec = $('prec').value; save('prec'); renderSet(); if (phone) phone.tolX = tol(); };
+const TEMP_HINT = $('tempHint').textContent;
+$('temp').oninput = () => {
+  const v = readTemp(), h = $('tempHint');
+  h.classList.toggle('warn', v == null);
+  h.textContent = v == null ? `Enter a temperature between −40 and 60 °C. Still using ${st.T} °C.` : TEMP_HINT;
+  if (v == null || measuring) return;
+  st.T = v; save('T'); renderSet(); renderCal(); redisplay('new temperature');
 };
-$('calClear').onclick = () => { st.pts = []; save(); renderCal(); redisplay(); };
+$('temp').onblur = () => { if (readTemp() == null) { $('temp').value = st.T; $('temp').oninput(); } };
+const calMsg = s => { const el = $('calSummary'); el.textContent = s; el.classList.add('warnText'); };
+$('calAdd').onclick = () => {
+  if (measuring) return;
+  const c = cur, d = num($('known').value);
+  if (!c || busy || $('dist').className==='word') return;
+  if (!(d > 0)) return calMsg('Enter the taped length in metres, for example 5.000.');
+  if (c.mode !== st.mode) return calMsg('That reading was taken at a different pitch. Measure again, then save.');
+  if (c.T !== st.T) return calMsg('The temperature setting changed after that reading. Measure again, then save.');
+  if (calSaved) return calMsg('That reading is already saved. Take a new reading for another length.');
+  if (c.src !== '' || c.lost || c.dropped) return calMsg(c.src === 'varied' ? 'That reading varied. Measure again until the readings agree, then save.' : 'Calibrate from a full measurement where the readings agreed, not a single, partial or typed reading.');
+  const raw = DSP.sos(c.T) * c.x;                               // what this reading says before calibration
+  if (Math.abs(d - raw) > 0.18 + 0.003 * raw) return calMsg(`${d.toFixed(3)} m is too far from this reading (${raw.toFixed(3)} m before calibration). Check the length is in metres and the devices are at its ends.`);
+  const pt = { x: c.x, d, T: c.T, mode: c.mode };
+  if (DSP.fit([...calPts(c.mode), pt], c.T).bad) return calMsg("That length doesn't agree with the other saved length. Check both, or clear calibration and start again.");
+  if(calPts().length>=100)return calMsg('Clear calibration before adding more points.');
+  st.pts.push(pt);calArm=0;
+  if (!save('pts')) { st.pts.pop(); return calMsg("This browser isn't saving data, so the calibration can't be kept."); }
+  calSaved = true; renderCal(); redisplay('new calibration'); $('known').value = ''; render();
+};
+$('known').onkeydown = e => { if (e.key === 'Enter') $('calAdd').click(); };
+let calArm = 0, armedPitch='';
+$('calClear').onclick = () => {
+  if (measuring || busy) return;
+  if (armedPitch!==st.mode || Date.now() - calArm > 3000) { armedPitch=st.mode; calArm = Date.now(); $('calClear').textContent = 'Tap again to clear'; setTimeout(() => { $('calClear').textContent = 'Clear calibration'; }, 3000); return; }
+  calArm = 0; $('calClear').textContent = 'Clear calibration';
+  const prior=st.pts; st.pts = st.pts.filter(p => p.mode !== st.mode); if(!save('pts')){st.pts=prior;return calMsg('Could not clear calibration. Reload and try again.');} calSaved = false; renderCal(); redisplay('cleared calibration'); render();
+};
+$('copyBtn').onclick = async () => {
+  if (!hist.length) return;
+  const text = hist.map(h => `${stamp(h.t)}\t${h.d.toFixed(3)} m\t${quality(h)}\t${h.cal ? 'calibrated' : 'uncalibrated'}\t${fromA(h) ? 'from device A' : h.src === 'typed' ? 'typed backup' : 'measured'}${h.src === 'varied' || h.src === 'remote-varied' ? ' (readings varied)' : ''}`).join('\n');
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+    const ta = document.createElement('textarea');
+    try { ta.value = text; document.body.append(ta); ta.select(); ok = document.execCommand('copy'); } catch (x) {} finally { try { ta.remove(); } catch (x) {} }
+  }
+  $('copyBtn').textContent = ok ? 'Copied' : 'Copy failed';
+  setTimeout(() => { $('copyBtn').textContent = 'Copy all'; }, 1500);
+};
+let clearArm = 0, clearKey = '';
+const histKey = () => hist.map(h=>h.id).join('|');
+$('clearBtn').onclick = () => {
+  const before=histKey();hist=rows().slice(0,100);renderHist();
+  if (before!==histKey())clearArm=0;
+  if (!hist.length) return;
+  // Confirm only clears the list that was on screen at the first tap; a reading arriving in between re-arms it.
+  if (Date.now() - clearArm > 3000 || clearKey !== histKey()) { clearArm = Date.now(); clearKey = histKey(); $('clearBtn').textContent = 'Tap to confirm'; setTimeout(() => { $('clearBtn').textContent = 'Clear'; }, 3000); return; }
+  removeRows(hist);hist=rows().slice(0,100);noteStore(!pendingRows.size,'history');renderHist(); render(); $('clearBtn').textContent = 'Clear'; clearArm = 0;
+};
+$('logCopy').onclick = async e => {
+  e.preventDefault(); e.stopPropagation();
+  try { await navigator.clipboard.writeText(VERSION + '\n' + $('log').textContent); $('logCopy').textContent = 'Copied'; } catch (x) { $('logCopy').textContent = 'Copy failed'; }
+  setTimeout(() => { $('logCopy').textContent = 'Copy'; }, 1500);
+};
 
 // The tool can't work in the background, so the mic goes off whenever the page is hidden.
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && ctx) audioOff('Microphone turned off when you left the page.'); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && (ctx || starting)) audioOff('Microphone turned off when you left the page.'); });
 addEventListener('pagehide', () => audioOff());
-setInterval(() => { if (listening && !measuring && Date.now() - lastActivity > IDLE_MIN * 60000) audioOff(`Stopped listening after ${IDLE_MIN} minutes without a measurement.`); }, 30000);
+// Another tab changed saved data: pick it up.
+addEventListener('storage', e => {
+  if (!e.key || e.key === legacy || e.key.startsWith(prefix)) { hist = rows().slice(0,100); renderHist(); render(); }
+  if (!e.key || e.key === 'chirpdist.v1') {
+    const v=readSettings(), next=JSON.stringify(v.pts||[]);
+    if(next!==savedPts){savedPts=next;st.pts=cleanPts(v.pts);calArm=0;renderCal();if(!measuring)redisplay('updated calibration');}
+  }
+});
+setInterval(() => { if (listening && !measuring && Date.now() - lastActivity > IDLE_MIN * 60000) audioOff(`Listening stopped after ${IDLE_MIN} minutes without a measurement.`); }, 30000);
 
-renderCal(); render();
+renderCal(); renderSet(); renderHist(); render(); log('Page version ' + VERSION + '.');
 }
 </script>
 </body>
