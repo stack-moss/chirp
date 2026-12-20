@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chirp distance</title>
+<meta name="description" content="Measures the distance between two phones by timing sound chirps in both directions.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e9f5ee);--mute:light-dark(#5b6168,#9fb3a8);--g:#00a862;--mist:light-dark(#eafaf2,#0e2419);--line:light-dark(#d9e2dd,#1f3a2c);--bad:#c8371e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Space Grotesk",system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:16px 16px 48px}
+button,input,select{font:inherit;font-size:16px}
+button{min-height:48px;border-radius:12px;border:2px solid var(--g);background:transparent;color:var(--ink);padding:0 16px;font-weight:600;cursor:pointer}
+button.main{background:var(--g);color:#fff;width:100%;min-height:64px;font-size:20px}
+button:disabled{opacity:.45}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--g);outline-offset:2px}
+input,select{min-height:48px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);width:100%}
+label{display:block;font-size:14px;color:var(--mute);margin:12px 0 4px}
+section{margin-top:20px}
+details{border-top:1px solid var(--line);padding:12px 0}
+summary{font-weight:600;cursor:pointer;min-height:32px}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 140px}
+.small{font-size:14px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+h1{font-size:32px;line-height:1.05;margin:8px 0}
+#status{background:var(--mist);border-radius:999px;padding:6px 14px;font-size:14px;font-weight:600}
+#status.on{background:var(--g);color:#fff}
+</style>
+<header><h1>Chirp distance</h1><span id="status">Off</span></header>
+<p class="small" style="margin:0">Open this page on two phones. Tap Measure on one; the other replies by itself.</p>
+
+<style>
+#hero{margin-top:16px;background:var(--g);color:#fff;border-radius:20px;padding:20px}
+#hero .big{font-size:56px;line-height:1;font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere}
+#hero .sub{opacity:.9;font-size:15px;margin-top:8px}
+</style>
+<section id="hero">
+  <div class="small" style="color:#fff;opacity:.85" id="heroLabel">Distance</div>
+  <div class="big" id="dist">—</div>
+  <div class="sub" id="distSub">Tap Start on both phones.</div>
+</section>
+
+<section id="startBox">
+  <button class="main" id="startBtn">Start</button>
+  <p class="small">Allow the microphone, turn media volume up, and keep Bluetooth headphones disconnected.</p>
+</section>
+
+<section id="runBox" hidden>
+  <button class="main" id="measureBtn">Measure</button>
+  <p class="small" id="measureHint">This phone becomes A. The other phone just needs this page open, started, in the same pitch mode.</p>
+
+  <style>.card{border:2px solid var(--line);border-radius:16px;padding:16px;margin-top:16px}.card .big{font-size:40px;font-weight:700;line-height:1.1;overflow-wrap:anywhere}</style>
+  <div class="card" id="aCard" hidden>
+    <p class="small" style="margin-top:0" id="aWhy">The other phone's number didn't come through by sound.</p>
+    <div class="small">This phone's gap: <span id="aInfo"></span></div>
+    <label for="bNum">Backup number shown on the other phone (B)</label>
+    <input id="bNum" inputmode="decimal" placeholder="e.g. 612.384" autocomplete="off">
+    <p class="small" id="aMsg"></p>
+  </div>
+
+</section>
+
+<section>
+  <details id="calBox">
+    <summary>Calibration <span class="small" id="calState"></span></summary>
+    <p class="small">Do this once per site. Measure across a taped length (5 m or more works well), enter it, and save. A second length at a different distance also fixes the speed of sound exactly.</p>
+    <label for="known">Known distance (m)</label>
+    <input id="known" inputmode="decimal" placeholder="5.000" autocomplete="off">
+    <div class="row" style="margin-top:10px"><button id="calAdd" disabled>Save last measurement</button><button id="calClear">Clear calibration</button></div>
+    <p class="small" id="calList"></p>
+  </details>
+
+  <details>
+    <summary>Settings</summary>
+    <label for="mode">Chirp pitch (both phones must match)</label>
+    <select id="mode"><option value="high">High, 15–19 kHz (quieter)</option><option value="mid">Mid, 3–8 kHz (more range, more robust)</option></select>
+    <label for="temp">Air temperature (°C)</label>
+    <input id="temp" inputmode="decimal" value="15">
+    <p class="small">Temperature sets the speed of sound until you calibrate with two lengths. Each 1 °C error is about 0.17% of the distance.</p>
+    <button id="testBtn" disabled>Self-test this phone</button>
+    <p class="small" id="testOut"></p>
+  </details>
+
+  <details>
+    <summary>How to use</summary>
+    <ol class="small">
+      <li>Open the page on both phones and tap Start. Same pitch mode on both.</li>
+      <li>Hold the phones at the two points, bottom edges (speaker and mic end) facing each other, clear line between them. Hold still.</li>
+      <li>Tap Measure on one phone (A). It pings, the other (B) replies with its timing sent back in the sound, and A shows the distance. Usually 3 pings, about 4 seconds; more if readings disagree.</li>
+      <li>A then sends the distance back so B shows it too.</li>
+      <li>If the sound data doesn't get through, A asks for the backup number shown on B. Type it in.</li>
+      <li>Calibrate once per site with a taped length, holding the phones the same way you will in use.</li>
+    </ol>
+  </details>
+
+  <details>
+    <summary>Log</summary>
+    <pre id="log" class="small" style="white-space:pre-wrap;margin:0"></pre>
+  </details>
+</section>
+</main>
+
+
+<script id="dsp">
+// DSP-START
+const DSP = (() => {
+  // ---------- FFT ----------
+  const tw = {};
+  function twiddles(n) {
+    if (!tw[n]) { const c = new Float64Array(n / 2), s = new Float64Array(n / 2);
+      for (let k = 0; k < n / 2; k++) { c[k] = Math.cos(2 * Math.PI * k / n); s[k] = Math.sin(2 * Math.PI * k / n); }
+      tw[n] = { c, s }; }
+    return tw[n];
+  }
+  // In-place radix-2 FFT. inv=true gives the unscaled inverse.
+  function fft(re, im, inv) {
+    const n = re.length, { c, s } = twiddles(n), sg = inv ? 1 : -1;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const half = len >> 1, step = n / len;
+      for (let i = 0; i < n; i += len) {
+        for (let k = 0; k < half; k++) {
+          const wr = c[k * step], wi = sg * s[k * step], a = i + k, b = a + half;
+          const xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+        }
+      }
+    }
+  }
+
+  // ---------- Signals ----------
+  const MODES = { high: { f0: 15000, f1: 19000 }, mid: { f0: 3000, f1: 8000 } };
+  const DUR = 0.06;              // timing chirp length (s)
+  const SF = 7, M = 1 << SF;     // data: 7 bits per symbol, 128 possible symbols
+  const taper = (i, L, T) => i < T ? 0.5 - 0.5 * Math.cos(Math.PI * i / T) : i >= L - T ? 0.5 - 0.5 * Math.cos(Math.PI * (L - 1 - i) / T) : 1;
+
+  // Rising linear chirp: the timing mark. re is played; re + j*im is the matched template.
+  // delta delays the whole chirp by a fraction of a sample (used so replies leave at an exact time).
+  function chirpWave(sr, f0, f1, delta = 0, dur = DUR) {
+    const L = Math.round(dur * sr) + 1, re = new Float32Array(L), im = new Float32Array(L), k = (f1 - f0) / dur;
+    for (let i = 0; i < L; i++) {
+      const t = (i - delta) / sr; if (t < 0 || t > dur) continue;
+      const u = t / dur, w = u < 0.1 ? 0.5 - 0.5 * Math.cos(Math.PI * u / 0.1) : u > 0.9 ? 0.5 - 0.5 * Math.cos(Math.PI * (1 - u) / 0.1) : 1;
+      const ph = 2 * Math.PI * (f0 * t + 0.5 * k * t * t);
+      re[i] = w * Math.cos(ph); im[i] = w * Math.sin(ph);
+    }
+    return { re, im };
+  }
+  function makeChirp(sr, f0, f1, dur = DUR) { return { ...chirpWave(sr, f0, f1, 0, dur), f0, f1, sr }; }
+
+  // Data symbols: falling chirps with one of 128 cyclic frequency shifts (chirp spread spectrum).
+  // Falling sweeps barely register on the rising-chirp detector, so data never looks like a timing mark.
+  function makeSymbols(sr, f0, f1) {
+    const B = f1 - f0, Ts = M / B, Ls = Math.round(Ts * sr), T = Math.round(0.001 * sr), re = [], im = [];
+    for (let k = 0; k < M; k++) {
+      const r = new Float32Array(Ls), q = new Float32Array(Ls); let ph = 0;
+      for (let i = 0; i < Ls; i++) {
+        const u = i / sr / Ts + k / M, f = f1 - B * (u - Math.floor(u)), w = taper(i, Ls, T);
+        r[i] = w * Math.cos(ph); q[i] = w * Math.sin(ph); ph += 2 * Math.PI * f / sr;
+      }
+      re.push(r); im.push(q);
+    }
+    return { re, im, Ls };
+  }
+  // Best-matching symbol for a block of samples; conf = best / second-best match.
+  function demod(sym, x) {
+    let best = -1, b1 = 0, b2 = 0;
+    for (let k = 0; k < M; k++) {
+      const r = sym.re[k], q = sym.im[k]; let a = 0, b = 0;
+      for (let i = 0; i < x.length; i++) { a += x[i] * r[i]; b += x[i] * q[i]; }
+      const p = a * a + b * b;
+      if (p > b1) { b2 = b1; b1 = p; best = k; } else if (p > b2) b2 = p;
+    }
+    return { k: best, conf: Math.sqrt(b1 / Math.max(b2, 1e-30)) };
+  }
+
+  // ---------- Framing ----------
+  // Every transmission: timing chirp, short gap, marker symbol, then payload symbols (replies only).
+  const MARK = { PING: 0x2b, REPLY: 0x56, TEST: 0x71, RESULT: 0x1c };
+  const NPAY = 7;                // 49 bits: count 3, median gap 21 (µs), spread 6 (µs), spare 3, CRC-16
+  function crc16(bits) {
+    let c = 0xffff;
+    for (const b of bits) { const top = (c >> 15) & 1; c = (c << 1) & 0xffff; if (top ^ b) c ^= 0x1021; }
+    return c;
+  }
+  const toBits = (v, n) => [...Array(n)].map((_, i) => (v >> (n - 1 - i)) & 1);
+  const fromBits = b => b.reduce((v, x) => v * 2 + x, 0);
+  function encodePayload({ count, medianUs, spreadUs }) {
+    const bits = [...toBits(Math.min(count, 7), 3), ...toBits(Math.max(0, Math.min(Math.round(medianUs), (1 << 21) - 1)), 21), ...toBits(Math.max(0, Math.min(Math.round(spreadUs), 63)), 6), 0, 0, 0];
+    bits.push(...toBits(crc16(bits), 16));
+    return [...Array(NPAY)].map((_, i) => fromBits(bits.slice(i * SF, i * SF + SF)));
+  }
+  // The finished distance, sent from A to B in the same 49-bit frame: mm 21 bits, ± mm 6 bits, flags 3 bits.
+  const encodeResult = ({ mm, pmMm, cal }) => encodePayload({ count: cal ? 1 : 0, medianUs: Math.max(0, mm), spreadUs: pmMm });
+  function decodeResult(syms) { const p = decodePayload(syms); return p && { mm: p.medianUs, pmMm: p.spreadUs, cal: !!(p.count & 1) }; }
+  function decodePayload(syms) {
+    const bits = syms.flatMap(s => toBits(s, SF)), body = bits.slice(0, 33);
+    if (crc16(body) !== fromBits(bits.slice(33, 49))) return null;
+    return { count: fromBits(body.slice(0, 3)), medianUs: fromBits(body.slice(3, 24)), spreadUs: fromBits(body.slice(24, 30)) };
+  }
+
+  // ---------- Streaming chirp detector ----------
+  class Correlator {
+    constructor(chirp, segLen) {
+      let N = 1; while (N < segLen + chirp.re.length) N <<= 1;
+      this.N = N; this.L = chirp.re.length;
+      this.Tr = new Float64Array(N); this.Ti = new Float64Array(N);
+      this.Tr.set(chirp.re); this.Ti.set(chirp.im); fft(this.Tr, this.Ti, false);
+      this.Xr = new Float64Array(N); this.Xi = new Float64Array(N);
+    }
+    // Envelope of the complex matched filter output; env[k] = match for a chirp starting at sample k
+    // (zero-padded, so a chirp cut off at the end still peaks at its true start).
+    envelope(x) {
+      const { N, Tr, Ti, Xr, Xi } = this;
+      Xr.fill(0); Xi.fill(0); for (let i = 0; i < x.length; i++) Xr[i] = x[i];
+      fft(Xr, Xi, false);
+      for (let i = 0; i < N; i++) { const a = Xr[i], b = Xi[i], c = Tr[i], d = Ti[i]; Xr[i] = a * c + b * d; Xi[i] = b * c - a * d; }
+      fft(Xr, Xi, true);
+      const n = x.length, env = new Float32Array(n);
+      for (let k = 0; k < n; k++) env[k] = Math.hypot(Xr[k], Xi[k]) / N;
+      return env;
+    }
+  }
+  // Takes frame-stamped audio chunks; reports chirp arrivals with sub-sample timing.
+  class StreamDetector {
+    constructor(chirp, opts = {}) {
+      const sr = chirp.sr; this.sr = sr; this.L = chirp.re.length;
+      // Each block: L samples of look-back, H+G samples searched, L samples of look-ahead.
+      this.H = 4096; this.G = 512; this.seg = this.H + this.G + 2 * this.L;
+      this.corr = new Correlator(chirp, this.seg);
+      this.R = 1 << 18; this.ring = new Float32Array(this.R); this.buf = new Float32Array(this.seg);
+      this.wf = null; this.next = null; this.recent = [];
+      this.minRatio = opts.minRatio || 5.5;
+      this.sharpW = Math.max(4, Math.round(2.5 * sr / (chirp.f1 - chirp.f0)));
+    }
+    push(frame, data) {
+      const R = this.R, m = R - 1, out = [];
+      if (this.wf === null) { this.wf = frame; this.next = frame; }
+      if (frame > this.wf) { const gap = Math.min(frame - this.wf, R); for (let i = 0; i < gap; i++) this.ring[(this.wf + i) & m] = 0; }
+      const off = frame < this.wf ? this.wf - frame : 0;
+      for (let i = off; i < data.length; i++) this.ring[(frame + i) & m] = data[i];
+      this.wf = Math.max(this.wf, frame + data.length);
+      if (this.wf - this.next > 2 * this.sr) this.next = this.wf - this.seg;
+      while (this.wf - this.next >= this.seg) { this._process(this.next, out); this.next += this.H; }
+      return out;
+    }
+    // Samples [start, start+len) if still held, else null.
+    read(start, len) {
+      start = Math.round(start);
+      if (start + len > this.wf || start < this.wf - this.R + 1) return null;
+      const o = new Float32Array(len), m = this.R - 1;
+      for (let i = 0; i < len; i++) o[i] = this.ring[(start + i) & m];
+      return o;
+    }
+    _process(start, out) {
+      const { ring, buf, sr } = this, m = this.R - 1;
+      for (let i = 0; i < this.seg; i++) buf[i] = ring[(start + i) & m];
+      const env = this.corr.envelope(buf), n = env.length;
+      const kmin = this.L + (this.G >> 1), kmax = this.L + this.H + this.G, w = this.sharpW;
+      const samp = []; for (let k = kmin; k < kmax; k += 4) samp.push(env[k]); samp.sort((a, b) => a - b);
+      const med = Math.max(samp[samp.length >> 1], 1e-9);
+      for (let it = 0; it < 4; it++) {
+        let k = -1, pk = 0;
+        for (let i = 0; i < n; i++) if (env[i] > pk) { pk = env[i]; k = i; }
+        if (k < 0 || pk < this.minRatio * med) break;
+        // The strongest match lies outside the searched range: the neighbouring block handles it.
+        // A real chirp gives a narrow peak; knocks, claps and data sweeps give broad plateaus.
+        let sharp = k >= kmin && k < kmax;
+        for (const o of [-2 * w, -w, w, 2 * w]) { const j = k + o; if (j >= 0 && j < n && env[j] > 0.6 * pk) sharp = false; }
+        if (sharp) {
+          // Earliest strong local peak = direct path (echoes come later).
+          const lb = Math.min(Math.round(0.010 * sr), k - 1), thr = 0.4 * pk; let j = k;
+          for (let q = k - lb; q < k; q++) if (q > 0 && env[q] >= thr && env[q] >= this.minRatio * med && env[q] >= env[q - 1] && env[q] >= env[q + 1]) { j = q; break; }
+          const y0 = env[j - 1], y1 = env[j], y2 = env[j + 1], den = y0 - 2 * y1 + y2;
+          let d = den < 0 ? 0.5 * (y0 - y2) / den : 0; d = Math.max(-0.5, Math.min(0.5, d));
+          const f = start + j + d;
+          if (!this.recent.some(r => Math.abs(r - f) < 0.15 * sr)) {
+            out.push({ frame: f, ratio: pk / med }); this.recent.push(f);
+            if (this.recent.length > 20) this.recent.shift();
+          }
+        }
+        const a = Math.max(0, k - Math.round(0.15 * sr)), b = Math.min(n, k + Math.round(0.15 * sr));
+        for (let i = a; i < b; i++) env[i] = 0;
+      }
+    }
+  }
+
+  // ---------- Maths helpers ----------
+  const sos = T => 331.3 * Math.sqrt(1 + T / 273.15);
+  const median = a => { const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
+  // Spread (max - min), ignoring the single worst value once there are 4 or more.
+  function spread(a) {
+    if (a.length < 2) return 0;
+    let v = [...a];
+    if (v.length >= 4) { const m = median(v); let wi = 0; v.forEach((x, i) => { if (Math.abs(x - m) > Math.abs(v[wi] - m)) wi = i; }); v.splice(wi, 1); }
+    return Math.max(...v) - Math.min(...v);
+  }
+  // Calibration points {x (s), d (m), T}. Returns d = a*x + b.
+  function fit(pts, Tnow) {
+    if (!pts.length) return { a: sos(Tnow), b: 0, cal: 0 };
+    const ds = pts.map(p => p.d), span = Math.max(...ds) - Math.min(...ds);
+    if (pts.length < 2 || span < 1.5) {
+      const b = pts.reduce((s, p) => s + p.d - sos(p.T) * p.x, 0) / pts.length;
+      return { a: sos(Tnow), b, cal: 1 };
+    }
+    const n = pts.length, mx = pts.reduce((s, p) => s + p.x, 0) / n, md = ds.reduce((s, v) => s + v, 0) / n;
+    let sxx = 0, sxd = 0; for (const p of pts) { sxx += (p.x - mx) ** 2; sxd += (p.x - mx) * (p.d - md); }
+    const aFit = sxd / sxx, Tc = pts.reduce((s, p) => s + p.T, 0) / n;
+    return { a: aFit * sos(Tnow) / sos(Tc), b: md - aFit * mx, cal: 2 };
+  }
+
+  // ---------- The two-phone protocol ----------
+  // All timing is in this phone's audio frames (mic sample count). io.play(frame, samples) must
+  // schedule playback and return the frame actually used; io.clock() returns the current frame;
+  // io.event(type, data) updates the screen.
+  const P = { D: 0.3, MIN: 3, MAX: 6, TOL: 40e-6, GAP: 0.08 };
+  class Phone {
+    constructor(sr, mode, io) {
+      const m = MODES[mode];
+      this.sr = sr; this.io = io;
+      this.chirp = makeChirp(sr, m.f0, m.f1); this.sym = makeSymbols(sr, m.f0, m.f1);
+      this.det = new StreamDetector(this.chirp);
+      const Lp = this.chirp.re.length, Ls = this.sym.Ls;
+      this.g0 = Math.round(0.005 * sr); this.gs = Math.round(0.002 * sr); this.step = Ls + this.gs;
+      this.dataAt = Lp + this.g0;                       // first symbol offset from chirp start
+      this.lenPing = this.dataAt + Ls;
+      this.lenReply = this.dataAt + (1 + NPAY) * this.step;
+      this.rt = null; this.rts = [];                     // own speaker-to-mic loop delay (frames)
+      this.ownQ = []; this.blanks = []; this.decQ = [];
+      this.pending = null; this.group = null; this.meas = null;
+    }
+    now() { return this.io.clock ? Math.max(this.io.clock(), this.det.wf || 0) : this.det.wf; }
+    build(marker, payload, delta = 0) {
+      const syms = [marker, ...(payload || [])], len = this.dataAt + syms.length * this.step, out = new Float32Array(len);
+      const c = delta ? chirpWave(this.sr, this.chirp.f0, this.chirp.f1, delta).re : this.chirp.re;
+      for (let i = 0; i < c.length; i++) out[i] = 0.9 * c[i];
+      syms.forEach((s, j) => { const w = this.sym.re[s], o = this.dataAt + j * this.step; for (let i = 0; i < w.length; i++) out[o + i] = 0.9 * w[i]; });
+      return out;
+    }
+    // exact: leave at precisely frame 'at' (fractional) or not at all; otherwise as soon as possible after 'at'.
+    send(at, marker, payload, q, exact) {
+      const early = this.now() + 0.04 * this.sr;
+      if (exact && at < early) return null;
+      at = Math.max(at, early);
+      const F = Math.floor(at), buf = this.build(marker, payload, exact ? at - F : 0);
+      const f = this.io.play(F, buf);
+      if (f == null) return null;
+      this.ownQ.push({ ...q, sched: f + (exact ? at - F : 0), len: buf.length });
+      return f;
+    }
+    // A sends the finished distance once so B can show it too.
+    sendResult(res) { return this.send(this.now() + 0.05 * this.sr, MARK.RESULT, encodeResult(res), { kind: 'result' }); }
+    selfTest() { this.send(this.now() + 0.1 * this.sr, MARK.TEST, null, { kind: 'test' }); }
+    measure() {
+      if (this.meas || this.pending) return false;
+      this.meas = { rounds: [], b: null, stray: 0, nextAt: this.now() + 0.1 * this.sr };
+      this.io.event('progress', { round: 0 });
+      return true;
+    }
+    onAudio(frame, data) {
+      for (const d of this.det.push(frame, data)) this.onDet(d);
+      this.runDecodes(); this.tick();
+    }
+    blanked(f) { return this.blanks.some(b => f > b[0] && f < b[1]); }
+    onDet(d) {
+      const sr = this.sr;
+      this.blanks = this.blanks.filter(b => b[1] > d.frame - sr);
+      // Own transmission heard by own mic?
+      const q = this.ownQ.find(q => this.rt != null ? Math.abs(d.frame - q.sched - this.rt) < 0.04 * sr : d.frame > q.sched - 0.05 * sr && d.frame < q.sched + 0.6 * sr);
+      if (q) {
+        this.ownQ.splice(this.ownQ.indexOf(q), 1);
+        this.rts.push(d.frame - q.sched); if (this.rts.length > 7) this.rts.shift(); this.rt = median(this.rts);
+        this.blanks.push([d.frame + 0.02 * sr, d.frame + q.len + 0.03 * sr]);
+        return this.ownHeard(q, d);
+      }
+      if (this.blanked(d.frame)) return;
+      this.blanks.push([d.frame + 0.02 * sr, d.frame + this.lenReply + 0.03 * sr]);
+      const m = this.meas;
+      if (m) {
+        const r = m.rounds[m.rounds.length - 1];
+        if (r && r.own != null && r.reply == null && !r.checking && d.frame > r.own + (P.D - 0.04) * sr && d.frame < r.own + (P.D + 1.2) * sr) {
+          r.checking = true; this.decQ.push({ f: d.frame, kind: 'reply', round: r, ratio: d.ratio });
+        } else { m.stray++; }
+        return;
+      }
+      if (!this.pending) this.decQ.push({ f: d.frame, kind: 'listen' });
+    }
+    ownHeard(q, d) {
+      const sr = this.sr;
+      if (q.kind === 'test') return this.io.event('test', { ratio: d.ratio, ms: (d.frame - q.sched) / sr * 1000 });
+      if (q.kind === 'ping' && this.meas) { q.round.own = d.frame; return; }
+      if (q.kind === 'reply' && this.pending) {
+        const inF = this.pending.inF; this.pending = null;
+        if (!this.group || inF - this.group.last > 20 * sr) this.group = { deltas: [] };
+        this.group.last = inF; this.group.deltas.push((d.frame - inF) / sr);
+        if (this.group.deltas.length > 7) this.group.deltas.shift();
+        const g = this.group.deltas;
+        this.io.event('replied', { median: median(g), n: g.length, spread: spread(g) });
+      }
+    }
+    readSyms(f, n) {
+      const out = [];
+      for (let j = 0; j < n; j++) {
+        const x = this.det.read(f + this.dataAt + j * this.step, this.sym.Ls);
+        if (!x) return null;
+        out.push(demod(this.sym, x));
+      }
+      return out;
+    }
+    runDecodes() {
+      const wf = this.det.wf, sr = this.sr;
+      const add = [];
+      this.decQ = this.decQ.filter(q => {
+        const n = q.kind === 'listen' ? 1 : 1 + NPAY;
+        if (wf < q.f + this.dataAt + n * this.step + 64) return true;   // not all received yet
+        const s = this.readSyms(q.f, n);
+        if (!s) return false;
+        const isMark = k => s[0].k === k && s[0].conf > 1.5;
+        if (q.kind === 'result') {
+          const r = decodeResult(s.slice(1).map(x => x.k));
+          if (r) this.io.event('remote', r); else this.io.event('log', "The other phone's result didn't come through cleanly.");
+          return false;
+        }
+        if (q.kind === 'listen') {
+          if (isMark(MARK.RESULT)) { add.push({ f: q.f, kind: 'result' }); return false; }
+          if (isMark(MARK.PING) && !this.pending && !this.meas) {
+            const g = this.group && q.f - this.group.last < 20 * sr ? this.group.deltas : [];
+            const pay = encodePayload({ count: g.length, medianUs: g.length ? median(g) * 1e6 : 0, spreadUs: spread(g) * 1e6 });
+            // Reply exactly D after hearing the ping, so this phone's gap is the same every time.
+            const at = this.send(q.f + P.D * sr, MARK.REPLY, pay, { kind: 'reply' }, true);
+            if (at == null) this.io.event('log', 'Heard a ping too late to reply on time; skipped.');
+            else this.pending = { inF: q.f, sched: at };
+          }
+          return false;
+        }
+        // A reply to our ping.
+        const m = this.meas, r = q.round; if (!m) return false;
+        r.checking = false;
+        const pay = decodePayload(s.slice(1).map(x => x.k));
+        if (!isMark(MARK.REPLY) && !pay) { m.stray++; this.io.event('log', 'Ignored a chirp that was not a reply.'); return false; }
+        r.reply = q.f; r.ratio = q.ratio; r.done = true; m.nextAt = wf + P.GAP * sr;
+        if (pay && pay.count > 0) m.b = pay;
+        else if (!pay) this.io.event('log', `Ping ${m.rounds.length}: reply heard, data garbled.`);
+        this.progress();
+        return false;
+      }).concat(add);
+    }
+    gaps() { return this.meas.rounds.filter(r => r.own != null && r.reply != null).map(r => (r.reply - r.own) / this.sr); }
+    progress() {
+      const m = this.meas, g = this.gaps(), ev = { round: m.rounds.length, max: P.MAX, n: g.length };
+      if (m.b && g.length) { ev.x = (median(g) - m.b.medianUs / 1e6) / 2; ev.spread = Math.max(spread(g), m.b.spreadUs / 1e6); }
+      this.io.event('progress', ev);
+    }
+    tick() {
+      const m = this.meas, sr = this.sr, wf = this.det.wf;
+      // Drop own transmissions never heard (volume too low).
+      this.ownQ = this.ownQ.filter(q => {
+        if (wf < q.sched + 1.0 * sr) return true;
+        this.rt = null; this.rts = [];
+        if (q.kind === 'reply') { this.pending = null; this.io.event('log', "Didn't hear own reply; turn volume up."); }
+        if (q.kind === 'test') this.io.event('test', null);
+        if (q.kind === 'ping' && this.meas) q.round.lost = true;
+        return false;
+      });
+      if (this.pending && wf > this.pending.sched + 1.2 * sr) this.pending = null;
+      if (!m) return;
+      const r = m.rounds[m.rounds.length - 1];
+      if (r && !r.done) {
+        if (r.lost || (r.own == null && wf > r.sched + 1.0 * sr)) { r.done = true; m.nextAt = wf; }
+        else if (r.own != null && r.reply == null && !r.checking && wf > r.own + (P.D + 1.3) * sr) { r.done = true; m.nextAt = wf; }
+        else return;
+      }
+      if (wf < m.nextAt) return;
+      const stop = this.verdict();
+      if (stop) return this.finish(stop);
+      const round = { own: null, reply: null, done: false };
+      round.sched = this.send(m.nextAt, MARK.PING, null, { kind: 'ping', round });
+      if (round.sched == null) { m.nextAt = wf + 0.05 * sr; return; }
+      m.rounds.push(round); this.progress();
+    }
+    verdict() {
+      const m = this.meas, R = m.rounds.length, g = this.gaps();
+      const noOwn = m.rounds.filter(r => r.own == null).length;
+      if (noOwn >= 2) return 'deaf';
+      if (R >= 2 && !g.length) return 'silent';
+      if (R >= P.MIN && g.length >= 3 && m.b && m.b.count >= 2 && spread(g) <= P.TOL && m.b.spreadUs / 1e6 <= P.TOL) return 'ok';
+      if (R >= P.MAX) return g.length ? 'ok' : 'silent';
+      return null;
+    }
+    finish(why) {
+      const m = this.meas, g = this.gaps(); this.meas = null;
+      const res = { why, n: g.length, rounds: m.rounds.length, stray: m.stray };
+      if (g.length) { res.dA = median(g); res.spreadA = spread(g); }
+      if (g.length && m.b) { res.x = (res.dA - m.b.medianUs / 1e6) / 2; res.spread = Math.max(res.spreadA, m.b.spreadUs / 1e6); res.bCount = m.b.count; }
+      this.io.event('result', res);
+    }
+  }
+
+  return { fft, makeChirp, makeSymbols, demod, encodePayload, decodePayload, encodeResult, decodeResult, crc16, Correlator, StreamDetector, Phone, MODES, DUR, MARK, NPAY, P, sos, median, spread, fit };
+})();
+// DSP-END
+
+</script>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+let ctx, sr, phone, wake, starting = false;
+let lastA = null;          // manual fallback: {dA, n, spread}
+let lastX = null;          // last half round-trip (s), for calibration
+let lastSpread = 0;
+let st = { mode: 'high', T: 15, pts: [] };
+try { Object.assign(st, JSON.parse(localStorage.getItem('chirpdist.v1') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('chirpdist.v1', JSON.stringify(st)); } catch (e) {} };
+$('mode').value = st.mode; $('temp').value = st.T;
+
+const log = s => { const el = $('log'); el.textContent = (new Date().toLocaleTimeString() + '  ' + s + '\n' + el.textContent).slice(0, 6000); };
+const setStatus = (t, on) => { $('status').textContent = t; $('status').classList.toggle('on', !!on); };
+const temp = () => { const v = parseFloat($('temp').value); return isFinite(v) ? v : 15; };
+const hero = (label, big, sub) => { $('heroLabel').textContent = label; $('dist').textContent = big; $('distSub').textContent = sub; };
+
+const WORKLET = `class C extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1024);this.n=0;this.f=0}
+process(i){const c=i[0]&&i[0][0];if(!c)return true;
+if(this.n&&currentFrame!==this.f+this.n)this.flush();if(!this.n)this.f=currentFrame;
+this.b.set(c,this.n);this.n+=c.length;if(this.n>=1024)this.flush();return true}
+flush(){this.port.postMessage({f:this.f,d:this.b.slice(0,this.n)});this.n=0}}
+registerProcessor('cap',C)`;
+
+const io = {
+  clock: () => Math.round(ctx.currentTime * sr),
+  play(F, buf) {
+    const t = F / sr;
+    if (t < ctx.currentTime + 0.003) return null;
+    const b = ctx.createBuffer(1, buf.length, sr); b.getChannelData(0).set(buf);
+    const s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start(t);
+    return F;
+  },
+  event(type, d) {
+    if (type === 'log') return log(d);
+    if (type === 'test') {
+      $('testOut').textContent = d ? `Heard itself ${d.ratio > 20 ? 'clearly' : 'weakly'} (strength ${d.ratio.toFixed(0)}), loop delay ${d.ms.toFixed(0)} ms.` : "Didn't hear itself. Turn media volume up, or try mid pitch.";
+      if (d) log(`Self-test: strength ${d.ratio.toFixed(0)}, loop delay ${d.ms.toFixed(0)} ms.`); else log("Self-test: didn't hear itself.");
+      return;
+    }
+    if (type === 'replied') {
+      $('aCard').hidden = true; lastA = null; lastX = null; $('calAdd').disabled = true;
+      hero('This phone is B', 'Replying', `Timing sent back by sound. Backup number, only if A asks: ${(d.median * 1000).toFixed(3)}`);
+      setStatus('Listening', true);
+      return;
+    }
+    if (type === 'progress') {
+      if (!d.round) { setStatus('Measuring', true); hero('Distance', '…', 'Pinging. Hold both phones still.'); return; }
+      setStatus(`Ping ${d.round}`, true);
+      if (d.x != null) { const f = DSP.fit(st.pts, temp()); hero('Distance', (f.a * d.x + f.b).toFixed(3) + ' m', `Checking… ${d.n} repl${d.n === 1 ? 'y' : 'ies'} so far`); }
+      return;
+    }
+    if (type === 'result') return result(d);
+    if (type === 'remote') {
+      $('aCard').hidden = true; lastA = null; lastX = null; $('calAdd').disabled = true;
+      hero('Measured by the other phone', (d.mm / 1000).toFixed(3) + ' m', `±${Math.max(d.pmMm / 10, 0.1).toFixed(1)} cm ping-to-ping · ${d.cal ? 'calibrated' : 'not calibrated'} on that phone`);
+      log(`Received the other phone's result: ${(d.mm / 1000).toFixed(3)} m.`);
+      return;
+    }
+  },
+};
+
+function newPhone() {
+  if (DSP.MODES[st.mode].f1 > sr * 0.45) { st.mode = 'mid'; $('mode').value = 'mid'; log('Sample rate too low for high pitch; using mid.'); }
+  phone = new DSP.Phone(sr, st.mode, io);
+  setTimeout(() => phone.selfTest(), 300);
+}
+
+async function start() {
+  if (starting) return; starting = true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    ctx = new AudioContext({ latencyHint: 'interactive' }); sr = ctx.sampleRate;
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+    const node = new AudioWorkletNode(ctx, 'cap', { numberOfInputs: 1, numberOfOutputs: 1 });
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    ctx.createMediaStreamSource(stream).connect(node); node.connect(mute).connect(ctx.destination);
+    await ctx.resume();
+    newPhone();
+    node.port.onmessage = e => phone.onAudio(e.data.f, e.data.d);
+    $('startBox').hidden = true; $('runBox').hidden = false; $('testBtn').disabled = false;
+    setStatus('Listening', true); hero('Distance', '—', 'Listening. Tap Measure on one phone.');
+    log(`Started at ${sr} Hz, ${st.mode} pitch.`);
+    keepAwake();
+  } catch (e) { starting = false; $('distSub').textContent = 'Could not start: ' + e.message + '. The page must be opened from an https address.'; log('Start failed: ' + e); }
+}
+
+async function keepAwake() { try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ctx) { keepAwake(); ctx.resume(); } });
+
+function show(x, spread, note) {
+  const f = DSP.fit(st.pts, temp()), d = f.a * x + f.b, pm = Math.max(f.a * spread / 4, 0.001);
+  lastX = x; lastSpread = spread; $('calAdd').disabled = false;
+  hero('Distance', d.toFixed(3) + ' m', `±${(pm * 100).toFixed(1)} cm ping-to-ping · ` + (f.cal ? 'calibrated' : 'not calibrated: expect a few cm offset') + (note ? ' · ' + note : ''));
+  return { mm: Math.round(d * 1000), pmMm: Math.round(pm * 1000), cal: !!f.cal };
+}
+
+function result(r) {
+  $('measureBtn').disabled = false; setStatus('Listening', true);
+  log(`Measured: ${r.n} of ${r.rounds} pings answered` + (r.bCount ? `, B's timing from ${r.bCount}` : '') + (r.stray ? `, ${r.stray} stray chirps` : ''));
+  lastX = null; $('calAdd').disabled = true;
+  if (r.x != null) {
+    $('aCard').hidden = true; lastA = null;
+    if (r.x <= 0 || r.x > 0.5) { hero('Distance', '—', "Readings didn't make sense. Try again."); return; }
+    const out = show(r.x, r.spread, r.spread * 1e6 > 40 ? 'readings varied, consider measuring again' : '');
+    if (phone.sendResult(out) == null) log("Couldn't send the result to the other phone.");
+    return;
+  }
+  if (r.dA != null) {
+    lastA = { dA: r.dA, n: r.n, spread: r.spreadA };
+    $('aCard').hidden = false; $('bNum').value = '';
+    $('aInfo').textContent = `${(r.dA * 1000).toFixed(3)} ms from ${r.n} ping${r.n > 1 ? 's' : ''}`;
+    hero('Distance', '?', "Type the backup number from the other phone below.");
+    $('aMsg').textContent = ''; return;
+  }
+  hero('Distance', '—', r.why === 'deaf' ? "This phone couldn't hear its own pings. Turn media volume up."
+    : r.stray ? 'Other chirps got in the way. Did both phones tap Measure? Try again.'
+    : 'No reply heard. Check the other phone is started, in the same pitch mode, with volume up, and nearer.');
+}
+
+function manual() {
+  if (!lastA) return;
+  const v = parseFloat($('bNum').value.replace(',', '.'));
+  if (!isFinite(v)) { $('dist').textContent = '?'; return; }
+  const x = (lastA.dA - v / 1000) / 2;
+  if (x <= 0 || x > 0.5) { $('dist').textContent = '?'; $('aMsg').textContent = "That number doesn't fit this measurement. Check it was typed correctly."; $('calAdd').disabled = true; return; }
+  $('aMsg').textContent = ''; show(x, lastA.spread, 'from typed number');
+}
+
+function renderCal() {
+  const f = DSP.fit(st.pts, temp());
+  $('calState').textContent = f.cal ? '· set' : '· not set';
+  $('calList').textContent = st.pts.length ? `${st.pts.map(p => p.d.toFixed(3) + ' m').join(', ')}. Sound speed ${f.a.toFixed(1)} m/s, offset ${(f.b * 100).toFixed(1)} cm.` : '';
+}
+const redisplay = () => { if (lastX != null) show(lastX, lastSpread); };
+
+$('startBtn').onclick = start;
+$('measureBtn').onclick = () => {
+  if (!phone) return;
+  if (!phone.measure()) { log('Busy; try again in a moment.'); return; }
+  $('measureBtn').disabled = true; $('aCard').hidden = true; lastA = null; lastX = null; $('calAdd').disabled = true;
+};
+$('bNum').oninput = manual;
+$('testBtn').onclick = () => { if (!phone || phone.meas) return; phone.selfTest(); $('testOut').textContent = 'Listening for itself…'; };
+$('mode').onchange = () => { st.mode = $('mode').value; save(); if (ctx) { newPhone(); $('measureBtn').disabled = false; log('Switched to ' + st.mode + ' pitch.'); } };
+$('temp').oninput = () => { st.T = temp(); save(); renderCal(); redisplay(); };
+$('calAdd').onclick = () => {
+  const d = parseFloat($('known').value.replace(',', '.'));
+  if (!(d > 0) || lastX == null) { $('calList').textContent = 'Enter the known distance first, after a measurement.'; return; }
+  st.pts.push({ x: lastX, d, T: temp() }); save(); renderCal(); redisplay();
+};
+$('calClear').onclick = () => { st.pts = []; save(); renderCal(); redisplay(); };
+renderCal();
+}
+</script>
+</body>
+</html>
