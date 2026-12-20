@@ -181,8 +181,8 @@ footer{text-align:center;font-size:12px;color:var(--mute);padding:16px}
     <select id="mode"><option value="mid">Mid · 3–8 kHz (recommended)</option><option value="high">High · 15–19 kHz (quieter)</option></select>
     <div class="hint">Use the same pitch on both devices. Choose Mid for better range and accuracy. Nearby surfaces can shift High readings by several centimetres.</div>
     <label for="prec">Device position</label>
-    <select id="prec"><option value="hand">Handheld · 1 cm agreement</option><option value="rest">Resting on a surface · 5 mm agreement</option></select>
-    <div class="hint">Variation shows repeatability. Echoes can still give a consistent wrong distance. Keep both devices clear of walls and use one pair at a time.</div>
+    <select id="prec"><option value="hand">Handheld · 30 mm or 0.5%</option><option value="rest">Resting · 5 mm or 0.25%</option></select>
+    <div class="hint">Choose Resting for two stationary devices. Device A uses the larger of the two limits for the total difference between readings. At 20 m that’s 100 mm handheld or 50 mm resting.</div>
     <label for="temp">Air temperature (°C)</label>
     <input id="temp" class="num" inputmode="decimal" value="15">
     <div class="hint" id="tempHint">Set to the air temperature now, even after calibrating. 1 °C out shifts a 10 m reading by about 17 mm.</div>
@@ -192,10 +192,10 @@ footer{text-align:center;font-size:12px;color:var(--mute);padding:16px}
 
   <details>
     <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.1"/></svg>How to use</summary>
-    <p><b>Set up</b><br>Use v24 on both devices over HTTPS. The chirp protocol is unchanged from v23. Use the same pitch, disconnect headphones, turn up media volume and allow microphone access.</p>
+    <p><b>Set up</b><br>Use v25 on both devices over HTTPS. Earlier versions use a different reply format. Use the same pitch, disconnect headphones, turn up media volume and allow microphone access.</p>
     <p><b>Position</b><br>One device at each point, speaker ends (usually the bottom edges) facing each other with a clear path between them. Keep both still.</p>
-    <p><b>Measure</b><br>Tap Listen on device B and Measure on device A, in either order. A keeps trying for up to a minute. Once both are active, a reading takes about four seconds and shows on both devices.</p>
-    <p><b>Read the result</b><br>The ± figure shows how closely the readings agreed. Echoes can give consistent errors. Check important distances with a tape.</p>
+    <p><b>Measure</b><br>Tap Listen on device B and Measure on device A, in either order. A keeps trying for up to a minute. Two complete readings must agree for a normal result. Missed replies take longer. Keep both devices still until the distance appears.</p>
+    <p><b>Read the result</b><br>Variation is half the spread of the readings, rounded to at least 1 mm. With four or more readings the most distant one from the median is excluded from that spread. Echoes can give consistent errors. Check important distances with a tape.</p>
     <p><b>Repeat or finish</b><br>Leave B listening and tap Measure again. Tap Stop on B when finished. Listening also stops when you leave the page or after ten idle minutes.</p>
     <p><b>Readings</b><br>Each device keeps its last 100 results in this browser. Copy all includes dates and times. Changing calibration doesn't alter saved readings.</p>
   </details>
@@ -304,9 +304,11 @@ const DSP = (() => {
   // Payload = 26 data bits + CRC-16 = 42 bits = 6 symbols of 7 bits.
   // A new measurement has a 14-bit tag. Bind data to the measurement and replies to the ping number.
   const bind = (words,tag) => words.map((x,i)=>i===4 ? x ^ ((tag>>7)&127) : i===5 ? x ^ (tag&127) : x);
-  const pingWords = (tag,n) => [tag>>7,tag&127,n,(17*(tag>>7)+31*(tag&127)+47*n+53)&127];
+  const pingWords = (tag,n) => [tag>>7,tag&127,n,(17*(tag>>7)+31*(tag&127)+47*n+81)&127];
   const backupId = (tag,n) => String((tag+n)%100).padStart(2,'0');
   const MARK = { PING: 9, REPLY: 62, TEST: 101, RESULT: 77 };
+  // No gap to send on ping zero. Return just the run tag plus parity.
+  const firstAck = tag => [(tag>>7)^43,(tag&127)^85];
   const NPAY = 6, BODY = 26;
   function crc16(bits, init = 0xffff) {
     let c = init;
@@ -320,17 +322,24 @@ const DSP = (() => {
   const seed = type => 0xffff ^ (type * 0x0101);
   function pack(body, type) { const bits = [...body, ...toBits(crc16(body, seed(type)), 16)]; return [...Array(NPAY)].map((_, i) => fromBits(bits.slice(i * SF, i * SF + SF))); }
   function unpack(syms, type) { const bits = syms.flatMap(s => toBits(s, SF)), body = bits.slice(0, BODY); return crc16(body, seed(type)) === fromBits(bits.slice(BODY, BODY + 16)) ? body : null; }
-  // Reply: this reply's number (0-15), and the gap the replying phone measured on its PREVIOUS reply (µs), if it heard it.
-  const encodeReply = ({ ctr, dB }) => pack([...toBits(ctr & 15, 4), dB != null ? 1 : 0, ...toBits(dB != null ? clampInt(dB * 1e6, 21) : 0, 21)], MARK.REPLY);
-  function decodeReply(syms) { const b = unpack(syms, MARK.REPLY); return b && { ctr: fromBits(b.slice(0, 4)), dB: b[4] ? fromBits(b.slice(5, 26)) / 1e6 : null }; }
-  // Result: distance in mm (20 bits), ± in mm (5 bits: 0 = single reading, 31 = 31 or more), calibrated flag.
-  // A result whose readings varied is sent with a different check-code seed, so B can warn too.
+  // v25 binds the whole frame to the run and current ping. The lag identifies
+  // the previous measured exchange even if B missed one or more intervening pings.
+  const encodeReply = ({ctr,lag,dB}) => pack([...toBits(ctr&7,3), ...toBits(lag,3),
+    ...toBits(lag ? clampInt(dB*1e6,20) : 0,20)],MARK.REPLY);
+  function decodeReply(syms) {
+    const b=unpack(syms,MARK.REPLY); if(!b)return null;
+    const lag=fromBits(b.slice(3,6)),us=fromBits(b.slice(6));
+    if(!lag && us)return null;
+    return {ctr:fromBits(b.slice(0,3)),lag,dB:lag?us/1e6:null};
+  }
+  // All distances accepted by the estimator fit in 18 bits. Seven bits
+  // communicate the half-spread, with 127 indicating 127 mm or more.
   const VARIED = MARK.RESULT ^ 0x6a;
-  const encodeResult = ({ mm, pmMm, cal, varied }) => pack([...toBits(clampInt(mm, 20), 20), ...toBits(clampInt(pmMm, 5), 5), cal ? 1 : 0], varied ? VARIED : MARK.RESULT);
+  const encodeResult = ({ mm, pmMm, cal, varied }) => pack([...toBits(clampInt(mm, 18), 18), ...toBits(clampInt(pmMm, 7), 7), cal ? 1 : 0], varied ? VARIED : MARK.RESULT);
   function decodeResult(syms) {
     let b = unpack(syms, MARK.RESULT), varied = false;
     if (!b) { b = unpack(syms, VARIED); varied = !!b; }
-    return b && { mm: fromBits(b.slice(0, 20)), pmMm: fromBits(b.slice(20, 25)), cal: !!b[25], ...(varied ? { varied } : {}) };
+    return b && { mm: fromBits(b.slice(0, 18)), pmMm: fromBits(b.slice(18, 25)), cal: !!b[25], ...(varied ? { varied } : {}) };
   }
 
   // Two check symbols per frame. In GF(128) the first records the XOR,
@@ -416,6 +425,12 @@ const DSP = (() => {
       this.side = new Float32Array(lbMax + 1);
       for (let o = 0; o <= lbMax; o++) this.side[o] = L - o >= 0 ? ac[L - o] / p0 : 0;
     }
+    // Exclude the known loud local payload from peak search and echo tests.
+    // Correlation still uses the original recorded samples.
+    maskLocal(f,len) {
+      this.maskFrom=Math.round(f+.018*this.sr);
+      this.maskUntil=Math.round(f+len+.040*this.sr);
+    }
     push(frame, data) {
       const R = this.R, m = R - 1, out = [];
       if (this.wf === null) { this.wf = frame; this.next = frame - this.pre; }
@@ -442,11 +457,13 @@ const DSP = (() => {
       const kmin = this.pre + (this.G >> 1), kmax = this.pre + this.H + this.G;
       const samp = []; for (let k = kmin; k < kmax; k += 4) samp.push(env[k]); samp.sort((a, b) => a - b);
       const med = Math.max(samp[samp.length >> 1], 1e-9);
+      if(this.maskUntil>start && this.maskFrom<start+n)
+        env.fill(0,Math.max(0,this.maskFrom-start),Math.min(n,this.maskUntil-start));
       for (let it = 0; it < 4; it++) {
         let k = -1, pk = 0;
         for (let i = 0; i < n; i++) if (env[i] > pk) { pk = env[i]; k = i; }
         if (k < 0 || pk < this.minRatio * med) break;
-        if (k < kmin && kmin-k > .15*sr) { env.fill(0,0,k+1); continue; }
+        if (k < kmin && kmin-k > .15*sr) { env.fill(0,0,Math.ceil(kmin-.15*sr)); continue; }
         // The strongest match lies outside the searched range: the neighbouring block handles it.
         // A real chirp gives narrow peaks (one per echo); knocks, claps and data sweeps give broad plateaus.
         let sharp = k >= kmin && k < kmax;
@@ -524,25 +541,31 @@ const DSP = (() => {
   // schedule playback and return the frame actually used; io.clock() returns the current frame;
   // io.event(type, data) updates the screen.
   //
-  // Each ping is answered by a reply that leaves exactly D after the ping was heard. The replying phone times
-  // the gap between hearing the ping and hearing its own reply, and sends that gap inside its NEXT reply,
-  // tagged with a reply number. The measuring phone pairs it with that exact ping, so every distance estimate
-  // uses two gaps from the same moment, and drift in either phone's audio delay between pings can't mix in.
-  const P = { D: 0.45, MINPAIRS: 2, MAXREPLIES: 7, TOLX: 15e-6, GAP: 0.105, WAIT: 60, OWN: 0.5, MISSES: 3, AFTER: 10 };
+  // B measures the actual gap from hearing A to hearing its own reply.
+  // A later response carries that gap with an explicit reference to the ping.
+  const P = { D: .325, MAX_D: .50, MINPAIRS: 2, MAXREPLIES: 7, WAIT: 60, OWN: .5, MISSES: 3, AFTER: 10 };
+  function toleranceX(position,fit,x) {
+    const metres=Math.max(0,fit.a*x+fit.b);
+    return (position==='rest' ? Math.max(.005,.0025*metres) : Math.max(.030,.005*metres))/fit.a;
+  }
   class Phone {
     constructor(sr, mode, io, opts = {}) {
       const m = MODES[mode];
-      this.sr = sr; this.io = io; this.tolX = opts.tolX || P.TOLX;
+      this.sr = sr; this.io = io; this.limit = opts.limit || (x=>toleranceX('hand',{a:sos(15),b:0},x));
       this.chirp = makeChirp(sr, m.f0, m.f1); this.sym = makeSymbols(sr, m.f0, m.f1);
       this.det = new StreamDetector(this.chirp);
       const Lp = this.chirp.re.length, Ls = this.sym.Ls;
       this.g0 = Math.round(0.005 * sr); this.gs = Math.round(0.002 * sr); this.step = Ls + this.gs;
       this.dataAt = Lp + this.g0;                       // first symbol offset from chirp start
       this.lenPing = this.dataAt + 7*this.step;
+      this.replyDelay = Math.max(P.D,this.lenPing/sr+.065);
+      this.lastTiming = null;
+      this.silenceStart = null;
+      this.interruptions = [];
       this.lenReply = this.dataAt + (3 + NPAY) * this.step;
       this.ownQ = []; this.blanks = []; this.decQ = [];
       this.pending = null; this.meas = null;
-      this.ctr = 0; this.prevDB = null;                  // replying side: reply number, gap from previous reply
+      this.prevDB = null;
       this.lastResult = null;
       this.answer = false;                               // only answer pings while the user has this device on Listen
       this.lastReplyF = null;                            // frame of the last ping we replied to (results are only accepted soon after)
@@ -558,10 +581,10 @@ const DSP = (() => {
     }
     // exact: leave at precisely frame 'at' (fractional) or not at all; otherwise as soon as possible after 'at'.
     send(at, marker, payload, q, exact) {
-      const early = this.now() + 0.04 * this.sr;
+      const early = this.now() + 0.030 * this.sr;
       if (exact && at < early) return null;
       at = Math.max(at, early);
-      if (!exact) at = Math.max(at, this.txUntil + 0.18 * this.sr);   // wait for our own previous sound to finish
+      if (!exact && this.txUntil) at = Math.max(at, this.txUntil + 0.09 * this.sr);   // wait for our own previous sound to finish
       const F = Math.floor(at), buf = this.build(marker, payload, exact ? at - F : 0);
       const f = this.io.play(F, buf);
       if (f == null) return null;
@@ -573,9 +596,9 @@ const DSP = (() => {
     // A sends the finished distance twice, so B gets it even if one copy is lost.
     sendResult(res) {
       const pay = bind(encodeResult(res),this.session), sr = this.sr;
-      const f1 = this.send(this.now() + 0.18 * sr, MARK.RESULT, pay, { kind: 'result' });
+      const f1 = this.send(this.now() + 0.080 * sr, MARK.RESULT, pay, { kind: 'result' });
       if (f1 == null) return null;
-      const f2 = this.send(f1 + this.lenReply + 0.18 * sr, MARK.RESULT, pay, { kind: 'result' });
+      const f2 = this.send(f1 + this.lenReply + 0.105 * sr, MARK.RESULT, pay, { kind: 'result' });
       return (f2 ?? f1) + this.lenReply;
     }
     selfTest() { return this.send(this.now() + 0.1 * this.sr, MARK.TEST, null, { kind: 'test' }) != null; }
@@ -583,12 +606,30 @@ const DSP = (() => {
       if (this.meas || this.pending) return false;
       this.session = 1 + Math.floor(Math.random()*16383);
       this.io.event('log','Starting run '+this.session+'.');
-      this.meas = { rounds: [], stray: 0, nextAt: Math.max(this.now() + 0.1 * this.sr, this.txUntil + 0.18 * this.sr), t0: this.now() };
+      this.meas = { rounds: [], stray: 0, nextAt: Math.max(this.now() + .085 * this.sr, this.txUntil + .09 * this.sr), t0: this.now() };
       this.io.event('progress', { round: 0 });
       return true;
     }
     cancel() { this.meas = null; }
+    // Android can deliver digital silence with continuous frame numbers.
+    // Invalidate only exchanges crossing a dropout, including during a reply gap.
+    interrupted(start,end) {
+      return this.interruptions.some(([a,b])=>a<end && b>start) ||
+        (this.silenceStart!=null && this.silenceStart<end && this.det.wf-this.silenceStart>=.008*this.sr);
+    }
     onAudio(frame, data) {
+      if(this.det.wf!=null && frame>this.det.wf)this.interruptions.push([this.det.wf,frame]);
+      for(let i=0;i<data.length;i++){
+        if(data[i]===0){if(this.silenceStart==null)this.silenceStart=frame+i;}
+        else if(this.silenceStart!=null){
+          if(frame+i-this.silenceStart>=.008*this.sr){
+            this.interruptions.push([this.silenceStart,frame+i]);
+            if(this.silenceStart>0)this.io.event('log','Microphone dropout: '+((frame+i-this.silenceStart)*1000/this.sr).toFixed(1)+' ms.');
+          }
+          this.silenceStart=null;
+        }
+      }
+      while(this.interruptions.length && this.interruptions[0][1]<frame-4*this.sr)this.interruptions.shift();
       for (const d of this.det.push(frame, data)) this.onDet(d);
       this.runDecodes(); this.tick();
     }
@@ -626,10 +667,16 @@ const DSP = (() => {
     }
     ownHeard(q, d) {
       const sr = this.sr;
+      this.det.maskLocal(d.peak??d.frame,q.len);
       if (q.kind === 'test') return this.io.event('test', { ratio: d.ratio, ms: (d.frame - q.sched) / sr * 1000 });
       if (q.kind === 'ping' && this.meas) { q.round.own = d.frame; return; }
       if (q.kind === 'reply' && this.pending && this.pending.sched === q.sched) {
-        this.prevDB = (d.frame - this.pending.inF) / sr; this.pending = null;
+        const from=this.pending.inF; this.pending = null;
+        this.prevDB=(d.frame-from)/sr;
+        if(this.interrupted(from,d.frame+this.dataAt) || this.prevDB<P.D || this.prevDB>P.MAX_D+P.OWN){
+          this.prevDB=null;this.io.event('log','Skipped interrupted reply timing.');this.io.event('replied',null);return;
+        }
+        this.lastTiming={tag:this.rxTag,n:this.rxRound,gap:this.prevDB};
         this.io.event('log',`Own reply ${this.rxRound+1} heard, gap ${(1000*this.prevDB).toFixed(3)} ms.`);
         this.io.event('replied', { dB: this.prevDB, id: this.replyId });
       }
@@ -656,7 +703,7 @@ const DSP = (() => {
       for(let i=lead*2;i<x.length-this.det.L;i++)if(env[i]>env[k])k=i;
       if(k===lead || env[k]<1.03*env[lead])return false;
       const next=start+k;
-      if(q.kind==='listen' && this.now()>q.f+(P.D-.07)*this.sr)return false;
+      if(q.kind==='listen' && this.now()>q.f+(P.MAX_D-.05)*this.sr)return false;
       q.pk=next;
       this.io.event('log','Retrying data on a second arrival '+((next-q.f)*1000/this.sr).toFixed(1)+' ms later.');
       return true;
@@ -664,8 +711,17 @@ const DSP = (() => {
     runDecodes() {
       const wf = this.det.wf, sr = this.sr, add = [];
       this.decQ = this.decQ.filter(q => {
-        const n = q.kind === 'listen' ? 7 : q.kind === 'own' ? (q.q.kind==='ping'?7:1) : 3 + NPAY;
+        const first = q.kind==='reply' && this.meas && q.round===this.meas.rounds[0];
+        const n = q.kind === 'listen' ? 7 : q.kind === 'own' ? (q.q.kind==='ping'?7:1) : first ? 5 : 3 + NPAY;
         if (wf < Math.max(q.f, q.pk) + this.dataAt + n * this.step + 64) return true;   // not all received yet
+        if(this.interrupted(q.f,q.pk+this.dataAt+n*this.step)){
+          if(q.round)q.round.checking=false;
+          if(q.kind==='own'){
+            if(q.q.kind==='ping')q.q.round.lost=true;
+            if(q.q.kind==='reply'){this.pending=null;this.io.event('replied',null);}
+          }
+          this.io.event('log','Discarded interrupted '+q.kind+' frame.');return false;
+        }
         const s = this.readSyms(q.pk, n);
         if (!s) {                                        // data no longer held: give up on it, but never leave a ping waiting
           if (q.round) q.round.checking = false;
@@ -683,7 +739,22 @@ const DSP = (() => {
           return false;
         }
         // Undo the marker's shift on the payload; if the check code fails, try one step either side.
-        const payload = dec => recover(s,mk ? mk.delta : 0,dec,true);
+        // Retry only the symbol alignment, never move the measured arrival.
+        // Restrict the search to context-bound replies or results with a CRC.
+        const payload = dec => {
+          const direct=recover(s,mk ? mk.delta : 0,dec,true);
+          if(direct)return direct;
+          const offset=Math.round(.000085*sr);
+          for(const shift of [offset,-offset]){
+            const alt=this.readSyms(q.pk+shift,n);
+            if(!alt)continue;
+            const header=readMarker(alt[0],[q.kind==='result'?MARK.RESULT:MARK.REPLY]);
+            if(!header)continue;
+            const v=recover(alt,header.delta,dec,true);
+            if(v){this.io.event('log','Recovered data by realigning symbols.');return v;}
+          }
+          return null;
+        };
         if (q.kind === 'result') {
           if (!this.answer || this.lastReplyF == null || this.rxTag !== q.tag) return false;
           const r = payload(w=>decodeResult(bind(w,q.tag)));
@@ -692,7 +763,7 @@ const DSP = (() => {
           if (!r) { this.io.event('log', "A result came in but didn't read cleanly."); return false; }
           const L = this.lastResult, key = q.tag + JSON.stringify(r);
           if (!(L && L.key === key && q.f - L.f < 3 * sr)) this.io.event('remote', r);   // ignore the second copy
-          this.lastResult = { key, f: q.f }; this.lastReplyF=null; this.rxTag=null; this.prevDB=null;
+          this.lastResult = { key, f: q.f }; this.lastReplyF=null; this.rxTag=null; this.prevDB=null; this.lastTiming=null;
           return false;
         }
         if (q.kind === 'listen') {
@@ -706,7 +777,7 @@ const DSP = (() => {
           if (!isMark(MARK.PING)) { if (!mk) this.io.event('log', `Heard a chirp (strength ${q.ratio.toFixed(0)}) but couldn't read its tag (read ${s[0].k}, clarity ${s[0].score.toFixed(0)}).`); return false; }
           if (!this.answer) return false;
           if (this.pending) { this.io.event('log', 'Heard a ping while still replying to the last one; skipped.'); return false; }
-          // Reply exactly D after hearing the ping, carrying the gap measured on our previous reply.
+          // Decode and check the entire ping before scheduling a response.
           const frame=recover(s,mk.delta,([hi,lo,n,check])=>{
             const tag=hi*128+lo;
             return tag && n<=100 && check===pingWords(tag,n)[3] ? {tag,n} : null;
@@ -715,12 +786,19 @@ const DSP = (() => {
           if(!frame){this.io.event('log','Ping marker heard, timing data unreadable.');return false;}
           const {tag,n}=frame;
           if (this.rxTag && this.rxTag!==tag && q.f-this.lastReplyF<.85*sr) return false;
-          const continuous=this.rxTag===tag && this.rxRound===n-1;
-          const pay = bind(encodeReply({ ctr:n&15, dB: continuous ? this.prevDB : null }),tag+n);
-          const at = this.send(q.f + P.D * sr, MARK.REPLY, pay, { kind: 'reply' }, true);
+          if(this.rxTag===tag && n<=this.rxRound && q.f-this.lastReplyF<2*sr)return false;
+          const prior=this.lastTiming;
+          const diff=prior && prior.tag===tag ? n-prior.n : 0;
+          const lag=diff>=1 && diff<=7 ? diff : 0;
+          const pay = n===0 ? firstAck(tag) : bind(encodeReply({ctr:n,lag,dB:lag?prior.gap:null}),tag+n);
+          // If a slow phone misses the preferred slot it can still reply. The
+          // measured mic-to-mic interval is what is used in the calculation.
+          const slot=Math.max(q.f+this.replyDelay*sr,this.now()+.041*sr,this.txUntil+.04*sr);
+          const at = slot>q.f+P.MAX_D*sr ? null : this.send(slot,MARK.REPLY,pay,{kind:'reply'},true);
           if (at == null) { this.io.event('log', 'Heard a ping too late to reply on time; skipped.'); return false; }
+          if(this.rxTag!==tag || n===0)this.lastTiming=null;
           this.rxTag=tag; this.rxRound=n; this.replyId=backupId(tag,n); this.pending = { inF: q.f, sched: at }; this.lastReplyF = q.f;
-          this.ctr = (this.ctr + 1) & 15; this.prevDB = null;
+          this.prevDB = null;
           this.io.event('log', `Ping ${n+1} heard (strength ${q.ratio.toFixed(0)}), replying · run ${tag}.`);
           return false;
         }
@@ -728,21 +806,28 @@ const DSP = (() => {
         const m = this.meas, r = q.round; if (!m || !m.rounds.includes(r)) return false;
         r.checking = false;
         const index=m.rounds.indexOf(r);
-        const pay = payload(w=>{
-          const v=decodeReply(bind(w,this.session+index));
-          return v && v.ctr===(index&15) && (v.dB==null || (v.dB>=.45 && v.dB<=.95)) ? v : null;
-        });
-        
+        const pay = first ? (isMark(MARK.REPLY) && recover(s,mk.delta,w=>
+          firstAck(this.session).every((x,i)=>w[i]===x) ? {ctr:0,lag:0,dB:null} : null,false)) :
+          payload(w=>{
+            const v=decodeReply(bind(w,this.session+index));
+            return v && v.ctr===(index&7) && v.lag<=index &&
+              (v.dB==null || (v.dB>=P.D && v.dB<=P.MAX_D+P.OWN)) ? v : null;
+          });
         if(!pay && isMark(MARK.REPLY) && this.retryData(q)){r.checking=true;return true;}
         if (!isMark(MARK.REPLY) && !pay) { m.stray++; this.io.event('log', 'Ignored a chirp that was not a reply.'); return false; }
-        r.reply = q.f; r.done = true; m.nextAt = wf + P.GAP * sr;
-        const i = m.rounds.indexOf(r);
+        const i=index; r.reply = q.f; r.done = true; m.nextAt = wf;
         if (pay) {
           r.ctr = pay.ctr;
-          // The gap inside this reply belongs to the other phone's previous reply: our previous ping.
-          const prev = m.rounds[i - 1];
-          if (pay.dB != null && prev && prev.reply != null && prev.ctr === ((pay.ctr + 15) & 15)) prev.dB = pay.dB;
+          const prev=m.rounds[index-pay.lag];
+          if(pay.dB!=null && prev && prev.own!=null && prev.reply!=null && prev.ctr===((index-pay.lag)&7)){
+            const x=((prev.reply-prev.own)/sr-pay.dB)/2;
+            if(x>0 && x<=.5 && !prev.interrupted){
+              prev.dB=pay.dB;
+              this.io.event('timing',{ping:index-pay.lag+1,carriedBy:index+1,x});
+            }
+          }
         }
+        r.interrupted=this.interrupted(r.own,r.reply+this.dataAt);
         this.io.event('log', `Ping ${i + 1}: reply heard (strength ${q.ratio.toFixed(0)})` + (pay ? '' : `, invalid data · marker ${s[0].score.toFixed(0)}, weakest symbol ${Math.min(...s.slice(1).map(v=>v.score)).toFixed(0)}`) + '.');
         this.progress();
         return false;
@@ -788,7 +873,7 @@ const DSP = (() => {
       if (R >= 2 && m.rounds[R - 1].own == null && m.rounds[R - 2].own == null) return 'deaf';
       // Keep pinging until the other phone answers, so it doesn't matter which phone is tapped first.
       if (!n) return this.det.wf - m.t0 > P.WAIT * this.sr ? 'silent' : null;
-      if (xs.length >= P.MINPAIRS && spread(xs) <= this.tolX) return 'ok';
+      if (xs.length >= P.MINPAIRS && spread(xs) <= this.limit(median(xs))) return 'ok';
       if (n >= P.MAXREPLIES) return 'ok';
       // If the reply markers arrive but data repeatedly fails, use this round's backup.
       if (n>=4 && !xs.length && m.rounds[R-1].reply!=null && !this.answered().some(r=>r.ctr!=null))return 'backup';
@@ -801,13 +886,13 @@ const DSP = (() => {
     finish(why) {
       const m = this.meas, a = this.answered(), xs = this.xs(); this.meas = null;
       const res = { unclear:m.unclear, why, n: a.length, pairs: xs.length, rounds: m.rounds.length, stray: m.stray };
-      if (xs.length) { res.x = median(xs); res.spreadX = spread(xs); res.spreadAll = Math.max(...xs) - Math.min(...xs); }
-      else if (a.length && m.rounds[m.rounds.length - 1].reply != null) { const last = a[a.length - 1]; res.id=backupId(this.session,m.rounds.length-1); res.dA = (last.reply - last.own) / this.sr; }
+      if (xs.length) { res.limitX=this.limit(median(xs)); res.x = median(xs); res.spreadX = spread(xs); res.spreadAll = Math.max(...xs) - Math.min(...xs); }
+      else if (a.length && m.rounds[m.rounds.length - 1].reply != null && !a[a.length-1].interrupted) { const last = a[a.length - 1]; res.id=backupId(this.session,m.rounds.length-1); res.dA = (last.reply - last.own) / this.sr; }
       this.io.event('result', res);
     }
   }
 
-  return { fft, makeChirp, makeSymbols, demod, encodeReply, decodeReply, encodeResult, decodeResult, crc16, Correlator, StreamDetector, Phone, MODES, DUR, MARK, NPAY, P, sos, median, spread, fit };
+  return { fft, makeChirp, makeSymbols, demod, encodeReply, decodeReply, encodeResult, decodeResult, crc16, Correlator, StreamDetector, Phone, MODES, DUR, MARK, NPAY, P, sos, median, spread, fit, toleranceX };
 })();
 // DSP-END
 
@@ -815,7 +900,7 @@ const DSP = (() => {
 
 <script>
 {
-const VERSION = 'v24 · 20 Dec 2026';   // bump on every release
+const VERSION = 'v25 · 20 Dec 2026';   // bump on every release
 const $ = id => document.getElementById(id);
 $('ver').textContent = 'Chirp Distance ' + VERSION;
 let ctx = null, sr, phone = null, wake = null, stream = null, starting = null;
@@ -825,7 +910,6 @@ let lastA = null;          // manual fallback: {dA, mode, T} captured when the m
 let cur = null, captureFit = null;
 let lastX = null, lastMode = '', busy = false, calSaved = false, role = null;   // lastX/lastMode mirror cur; busy: mic starting; calSaved: cur already used
 const IDLE_MIN = 10;       // listening turns itself off after this many idle minutes
-const TOLX = { hand: 30e-6, rest: 15e-6 };   // allowed disagreement between readings (half round trip): ~1 cm, ~5 mm
 let st = { mode: 'mid', T: 15, pts: [], prec: 'hand' };
 let hist = [];
 try { Object.assign(st, JSON.parse(localStorage.getItem('chirpdist.v1') || '{}')); } catch (e) {}
@@ -993,7 +1077,7 @@ const temp = () => st.T;                                            // last vali
 // Whole-field numbers only: '10xyz' is not 10. A comma works as the decimal point.
 const num = s => { s = String(s).trim().replace(',', '.'); return /^[-+]?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : NaN; };
 const readTemp = () => { const v = num($('temp').value); return okT(v) ? v : null; };
-const tol = () => TOLX[st.prec] || TOLX.hand;
+const tol = x => DSP.toleranceX(st.prec,captureFit || calFit(),x);
 const calPts = (mode = st.mode) => st.pts.filter(p => p.mode === mode);      // calibration is kept per pitch setting
 const calFit = (mode = st.mode) => DSP.fit(calPts(mode), temp());
 
@@ -1052,9 +1136,9 @@ function addHist(e) {
   if(stale.length)removeRows(stale);
   renderHist();
 }
-// The variation sent between devices tops out at 31 mm, so a received 31 means "31 or more".
+// Old saved remote readings use the v24 saturation limit of 31 mm.
 const fromA = h => h.src === 'remote' || h.src === 'remote-varied';
-const quality = h => h.src === 'typed' ? 'Manual' : h.src === 'single' || h.pm === 0 ? 'Single reading' : fromA(h) && h.pm >= 31 ? '≥31 mm' : `±${h.pm} mm`;
+const quality = h => h.src === 'typed' ? 'Manual' : h.src === 'single' || h.pm === 0 ? 'Single reading' : fromA(h) && h.pm >= (h.pmLimit||31) ? '≥'+(h.pmLimit||31)+' mm' : `±${h.pm} mm`;
 function renderHist() {
   const ul = $('hist'); ul.textContent = '';
   for (const h of hist) {
@@ -1186,7 +1270,7 @@ async function keepAwake() {
 
 function newPhone() {
   if (DSP.MODES[st.mode].f1 > sr * 0.45) { st.mode = 'mid'; $('mode').value = 'mid'; save(); renderSet(); renderCal(); log('Sample rate too low for high pitch; using mid.'); }
-  phone = new DSP.Phone(sr, st.mode, io, { tolX: tol() });
+  phone = new DSP.Phone(sr, st.mode, io, { limit: tol });
   phone.answer = listening;
 }
 
@@ -1225,9 +1309,9 @@ const io = {
       lastActivity = Date.now();
       $('aCard').hidden = true; lastA = null; cur = null; lastX = null; render();
       const pm = d.pmMm;
-      show({ value: d.mm / 1000, tags: [[pm === 0 ? 'Single reading' : pm >= 31 ? 'Variation ≥31 mm' : `Variation ±${pm} mm`, ''], d.cal ? ['Calibrated', 'ok'] : ['Uncalibrated', 'warn'], ['From device A', '']],
+      show({ value: d.mm / 1000, tags: [[pm === 0 ? 'Single reading' : pm >= 127 ? 'Variation ≥127 mm' : `Variation ±${pm} mm`, ''], d.cal ? ['Calibrated', 'ok'] : ['Uncalibrated', 'warn'], ['From device A', '']],
         sub: d.varied ? 'Readings varied on device A. Measure again to check.' : pm === 0 ? 'Based on a single reading. Measure again to check.' : 'Listening for the next measurement.', warn: !!d.varied || pm === 0 });
-      addHist({ d: d.mm / 1000, pm, cal: d.cal, src: d.varied ? 'remote-varied' : 'remote' });
+      addHist({ d: d.mm / 1000, pm, pmLimit:127, cal: d.cal, src: d.varied ? 'remote-varied' : 'remote' });
       log(`Received result: ${(d.mm / 1000).toFixed(3)} m.`);
       return;
     }
@@ -1269,6 +1353,7 @@ const usable = d => fin(d) && Math.round(d*1000)>0 && Math.round(d*1000)<1000000
 
 function result(r) {
   measuring = false; render();
+  if(r.pairs>=2)log('Agreement: '+(r.spreadX*captureFit.a*1000).toFixed(1)+' mm spread, '+(r.limitX*captureFit.a*1000).toFixed(1)+' mm limit.');
   log(`Measured: ${r.n} of ${r.rounds} chirps answered, ${r.pairs || 0} complete reading${r.pairs===1?'':'s'}` + (r.stray ? `, ${r.stray} stray chirps` : ''));
   cur = null; lastX = null; render();
   if(r.unclear && (r.x==null || r.pairs<2)){
@@ -1277,8 +1362,8 @@ function result(r) {
   if (r.x != null) {
     $('aCard').hidden = true; lastA = null;
     if (r.x <= 0 || r.x > 0.5) { show({ sub: "Readings didn't make sense. Try again.", warn: true }); return offWhenDone(); }
-    const c = { fit:captureFit, x: r.x, spreadX: r.spreadX, src: r.pairs < 2 ? 'single' : r.spreadX > tol() ? 'varied' : '', mode: st.mode, T: st.T,
-      lost: r.why === 'lost', dropped: r.spreadAll != null && r.spreadAll > r.spreadX + tol() };
+    const c = { fit:captureFit, x: r.x, spreadX: r.spreadX, src: r.pairs < 2 ? 'single' : r.spreadX > r.limitX ? 'varied' : '', mode: st.mode, T: st.T,
+      lost: r.why === 'lost', dropped: r.spreadAll != null && r.spreadAll > r.spreadX + r.limitX };
     const d = figures(c).d;
     if (!usable(d)) { show({ sub: d <= 0 ? `Worked out as ${d.toFixed(3)} m: too close to measure, or the calibration is wrong.` : "Couldn't work out a sensible distance. Check calibration and temperature.", warn: true }); return offWhenDone(); }
     cur = c; calSaved = false;
@@ -1288,7 +1373,7 @@ function result(r) {
     if (end == null) log("Couldn't send the result to the other device.");
     return offWhenDone(end);
   }
-  if (r.dA != null && r.dA>.45) {
+  if (r.dA != null && r.dA>DSP.P.D) {
     lastA = { fit:captureFit || calFit(), id:r.id, dA: r.dA, mode: st.mode, T: st.T };
     $('aCard').hidden = false; $('bNum').value = ''; $('aMsg').textContent = '';
     show({ label: 'Device A', word: 'Check reply', sub: r.id ? 'Use the full number starting with '+r.id+' on device B. If it differs, measure again.' : "Enter the backup number from B.", warn: true });
@@ -1309,9 +1394,9 @@ function typed() {
     raw=raw.slice(2);
   }
   if (!/^\d+\.\d{3}$/.test(raw)) { $('aMsg').textContent = 'Enter the number exactly as shown on device B, with all three decimal places.'; return; }
-  // B's number is its reply delay (450 ms) plus its own sound delay, so it lies between 450 ms and A's own figure.
+  // The backup gap includes the actual response slot and device delay.
   const dB = Number(raw) / 1000, x = (lastA.dA - dB) / 2;
-  if (!(dB >= DSP.P.D && dB<=DSP.P.D+DSP.P.OWN && x > 0 && x <= 0.5)) { $('aMsg').textContent = `That number does not match the timing. Check device B or measure again.`; return; }
+  if (!(dB >= DSP.P.D && dB<=DSP.P.MAX_D+DSP.P.OWN && x > 0 && x <= 0.5)) { $('aMsg').textContent = `That number does not match the timing. Check device B or measure again.`; return; }
   const c = { fit:lastA.fit, x, spreadX: 0, src: 'typed', mode: lastA.mode, T: lastA.T };
   const d = figures(c).d;
   if (!usable(d)) { $('aMsg').textContent = `That gives ${d.toFixed(3)} m, which can't be right. Check the number and the calibration.`; return; }
@@ -1396,7 +1481,7 @@ $('mode').onchange = () => {
   if (cur && $('dist').className !== 'word' && cur.mode !== st.mode) setSub(`Pitch changed. The reading shown was taken at ${cur.mode} pitch.`);
   if (ctx) { newPhone(); measuring = false; render(); log('Switched to ' + st.mode + ' pitch.'); }
 };
-$('prec').onchange = () => { st.prec = $('prec').value; save('prec'); renderSet(); if (phone) phone.tolX = tol(); };
+$('prec').onchange = () => { st.prec = $('prec').value; save('prec'); renderSet(); };
 const TEMP_HINT = $('tempHint').textContent;
 $('temp').oninput = () => {
   const v = readTemp(), h = $('tempHint');
@@ -1468,7 +1553,7 @@ $('diagExport').onclick=()=>{
     let url;
     try{
       const blob=diagBundle(), roles=[...new Set(diag.sessions.map(r=>r.role))].join('-');
-      const name='Chirp-v24-'+roles+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.zip';
+      const name='Chirp-v25-'+roles+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.zip';
       url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
       diag.exporting=false;diagUI('Download requested: '+name+' · recordings retained until cleared or tab closed.');
       setTimeout(()=>URL.revokeObjectURL(url),60000);
