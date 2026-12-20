@@ -38,7 +38,7 @@ h1{font-size:32px;line-height:1.05;margin:8px 0}
 #status.on{background:var(--g);color:#fff}
 </style>
 <header><h1>Chirp distance</h1><span id="status">Off</span></header>
-<p class="small" style="margin:0">Open this page on two phones. Tap Measure on one; the other replies by itself.</p>
+<p class="small" style="margin:0">Measures the distance between two phones by sound.</p>
 
 <style>
 #hero{margin-top:16px;background:var(--g);color:#fff;border-radius:20px;padding:20px}
@@ -48,17 +48,13 @@ h1{font-size:32px;line-height:1.05;margin:8px 0}
 <section id="hero">
   <div class="small" style="color:#fff;opacity:.85" id="heroLabel">Distance</div>
   <div class="big" id="dist">—</div>
-  <div class="sub" id="distSub">Tap Start on both phones.</div>
+  <div class="sub" id="distSub">On one phone tap Listen, on the other tap Measure.</div>
 </section>
 
-<section id="startBox">
-  <button class="main" id="startBtn">Start</button>
-  <p class="small">Allow the microphone, turn media volume up, and keep Bluetooth headphones disconnected.</p>
-</section>
-
-<section id="runBox" hidden>
+<section id="controls">
   <button class="main" id="measureBtn">Measure</button>
-  <p class="small" id="measureHint">This phone becomes A. The other phone just needs this page open, started, in the same pitch mode.</p>
+  <button id="listenBtn" style="width:100%;margin-top:12px">Listen (be the other phone)</button>
+  <p class="small">On one phone tap Listen, on the other tap Measure, in either order: Measure keeps pinging for up to a minute until it's answered. Both phones in the same pitch mode, media volume up, no Bluetooth headphones. The microphone is only on while measuring or listening, and turns off when you leave this page.</p>
 
   <style>.card{border:2px solid var(--line);border-radius:16px;padding:16px;margin-top:16px}.card .big{font-size:40px;font-weight:700;line-height:1.1;overflow-wrap:anywhere}</style>
   <div class="card" id="aCard" hidden>
@@ -88,18 +84,18 @@ h1{font-size:32px;line-height:1.05;margin:8px 0}
     <label for="temp">Air temperature (°C)</label>
     <input id="temp" inputmode="decimal" value="15">
     <p class="small">Temperature sets the speed of sound until you calibrate with two lengths. Each 1 °C error is about 0.17% of the distance.</p>
-    <button id="testBtn" disabled>Self-test this phone</button>
+    <button id="testBtn">Self-test this phone</button>
     <p class="small" id="testOut"></p>
   </details>
 
   <details>
     <summary>How to use</summary>
     <ol class="small">
-      <li>Open the page on both phones and tap Start. Same pitch mode on both.</li>
+      <li>Open the page on both phones. Same pitch mode on both.</li>
+      <li>On the phone at the far point, tap Listen. Its mic stays on, waiting to reply.</li>
       <li>Hold the phones at the two points, bottom edges (speaker and mic end) facing each other, clear line between them. Hold still.</li>
-      <li>Tap Measure on one phone (A). It pings, the other (B) replies with its timing sent back in the sound, and A shows the distance. Usually 3 pings, about 4 seconds; more if readings disagree.</li>
-      <li>A then sends the distance back so B shows it too.</li>
-      <li>If the sound data doesn't get through, A asks for the backup number shown on B. Type it in.</li>
+      <li>On the other phone, tap Measure. It pings, the listening phone replies with its timing sent back in the sound, and both phones show the distance. Usually 3 pings, about 4 seconds; more if readings disagree.</li>
+      <li>If the sound data doesn't get through, the measuring phone asks for the backup number shown on the listening phone. Type it in.</li>
       <li>Calibrate once per site with a taped length, holding the phones the same way you will in use.</li>
     </ol>
   </details>
@@ -327,7 +323,7 @@ const DSP = (() => {
   // All timing is in this phone's audio frames (mic sample count). io.play(frame, samples) must
   // schedule playback and return the frame actually used; io.clock() returns the current frame;
   // io.event(type, data) updates the screen.
-  const P = { D: 0.3, MIN: 3, MAX: 6, TOL: 40e-6, GAP: 0.08 };
+  const P = { D: 0.3, MIN: 3, MAX: 6, TOL: 40e-6, GAP: 0.08, WAIT: 60 };  // WAIT: seconds to keep pinging until the other phone answers
   class Phone {
     constructor(sr, mode, io) {
       const m = MODES[mode];
@@ -367,7 +363,7 @@ const DSP = (() => {
     selfTest() { this.send(this.now() + 0.1 * this.sr, MARK.TEST, null, { kind: 'test' }); }
     measure() {
       if (this.meas || this.pending) return false;
-      this.meas = { rounds: [], b: null, stray: 0, nextAt: this.now() + 0.1 * this.sr };
+      this.meas = { rounds: [], b: null, stray: 0, nextAt: this.now() + 0.1 * this.sr, t0: this.now() };
       this.io.event('progress', { round: 0 });
       return true;
     }
@@ -492,13 +488,16 @@ const DSP = (() => {
       if (round.sched == null) { m.nextAt = wf + 0.05 * sr; return; }
       m.rounds.push(round); this.progress();
     }
+    cancel() { this.meas = null; }
     verdict() {
       const m = this.meas, R = m.rounds.length, g = this.gaps();
-      const noOwn = m.rounds.filter(r => r.own == null).length;
-      if (noOwn >= 2) return 'deaf';
-      if (R >= 2 && !g.length) return 'silent';
-      if (R >= P.MIN && g.length >= 3 && m.b && m.b.count >= 2 && spread(g) <= P.TOL && m.b.spreadUs / 1e6 <= P.TOL) return 'ok';
-      if (R >= P.MAX) return g.length ? 'ok' : 'silent';
+      // Two pings in a row this phone couldn't hear itself: volume too low.
+      if (R >= 2 && m.rounds[R - 1].own == null && m.rounds[R - 2].own == null) return 'deaf';
+      // Keep pinging until the other phone answers, so it doesn't matter which phone is tapped first.
+      if (!g.length) return this.det.wf - m.t0 > P.WAIT * this.sr ? 'silent' : null;
+      const n = R - m.rounds.findIndex(r => r.reply != null);   // pings since the first answer
+      if (n >= P.MIN && g.length >= 3 && m.b && m.b.count >= 2 && spread(g) <= P.TOL && m.b.spreadUs / 1e6 <= P.TOL) return 'ok';
+      if (n >= P.MAX) return 'ok';
       return null;
     }
     finish(why) {
@@ -519,20 +518,30 @@ const DSP = (() => {
 <script>
 {
 const $ = id => document.getElementById(id);
-let ctx, sr, phone, wake, starting = false;
+let ctx = null, sr, phone = null, wake = null, stream = null, starting = null;
+let measuring = false, listening = false, testing = false, lastActivity = 0;
 let lastA = null;          // manual fallback: {dA, n, spread}
 let lastX = null;          // last half round-trip (s), for calibration
 let lastSpread = 0;
+const IDLE_MIN = 10;       // listening turns itself off after this many idle minutes
 let st = { mode: 'high', T: 15, pts: [] };
 try { Object.assign(st, JSON.parse(localStorage.getItem('chirpdist.v1') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('chirpdist.v1', JSON.stringify(st)); } catch (e) {} };
 $('mode').value = st.mode; $('temp').value = st.T;
 
 const log = s => { const el = $('log'); el.textContent = (new Date().toLocaleTimeString() + '  ' + s + '\n' + el.textContent).slice(0, 6000); };
-const setStatus = (t, on) => { $('status').textContent = t; $('status').classList.toggle('on', !!on); };
 const temp = () => { const v = parseFloat($('temp').value); return isFinite(v) ? v : 15; };
 const hero = (label, big, sub) => { $('heroLabel').textContent = label; $('dist').textContent = big; $('distSub').textContent = sub; };
 
+function render(statusText) {
+  const s = $('status');
+  s.textContent = statusText || (measuring ? 'Measuring' : listening ? 'Listening' : ctx ? 'On' : 'Off');
+  s.classList.toggle('on', !!(measuring || listening));
+  $('measureBtn').textContent = measuring ? 'Cancel' : 'Measure';
+  $('listenBtn').textContent = listening ? 'Stop listening' : 'Listen (be the other phone)';
+}
+
+// ---------- Audio on/off ----------
 const WORKLET = `class C extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1024);this.n=0;this.f=0}
 process(i){const c=i[0]&&i[0][0];if(!c)return true;
 if(this.n&&currentFrame!==this.f+this.n)this.flush();if(!this.n)this.f=currentFrame;
@@ -540,11 +549,65 @@ this.b.set(c,this.n);this.n+=c.length;if(this.n>=1024)this.flush();return true}
 flush(){this.port.postMessage({f:this.f,d:this.b.slice(0,this.n)});this.n=0}}
 registerProcessor('cap',C)`;
 
+function audioOn() {
+  if (ctx) return Promise.resolve(true);
+  if (starting) return starting;
+  starting = (async () => {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    const c = new AudioContext({ latencyHint: 'interactive' });
+    await c.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+    const node = new AudioWorkletNode(c, 'cap', { numberOfInputs: 1, numberOfOutputs: 1 });
+    const mute = c.createGain(); mute.gain.value = 0;
+    c.createMediaStreamSource(stream).connect(node); node.connect(mute).connect(c.destination);
+    await c.resume();
+    ctx = c; sr = c.sampleRate; newPhone();
+    node.port.onmessage = e => { if (phone && ctx === c) phone.onAudio(e.data.f, e.data.d); };
+    keepAwake();
+    log(`Microphone on (${sr} Hz, ${st.mode} pitch).`);
+    return true;
+  })().catch(e => {
+    try { stream && stream.getTracks().forEach(t => t.stop()); } catch (x) {}
+    stream = null;
+    hero('Distance', '—', 'Could not use the microphone: ' + e.message + '. Allow it, and open the page from its https address.');
+    log('Microphone failed: ' + e);
+    return false;
+  }).finally(() => { starting = null; });
+  return starting;
+}
+
+// Release the microphone completely: stop the mic, close audio, let the screen sleep.
+function audioOff(why) {
+  if (!ctx) return;
+  try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+  try { ctx.close(); } catch (e) {}
+  try { wake && wake.release(); } catch (e) {}
+  ctx = null; stream = null; phone = null; wake = null;
+  measuring = false; listening = false; testing = false;
+  $('aCard').hidden = lastA == null;
+  if (why) hero('Distance', $('dist').textContent, why);
+  render(); log('Microphone off.');
+}
+
+// After a measurement or test, turn the mic off unless this phone is listening, once our last sound has finished playing.
+function offWhenDone(endFrame) {
+  if (listening || !ctx) return;
+  const wait = endFrame != null ? Math.max(0, endFrame / sr - ctx.currentTime) + 0.3 : 0;
+  setTimeout(() => { if (!listening && !measuring && !testing) audioOff(); }, wait * 1000);
+}
+
+async function keepAwake() { try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
+
+function newPhone() {
+  if (DSP.MODES[st.mode].f1 > sr * 0.45) { st.mode = 'mid'; $('mode').value = 'mid'; log('Sample rate too low for high pitch; using mid.'); }
+  phone = new DSP.Phone(sr, st.mode, io);
+}
+
+// ---------- Events from the measuring logic ----------
 const io = {
-  clock: () => Math.round(ctx.currentTime * sr),
+  clock: () => ctx ? Math.round(ctx.currentTime * sr) : 0,
   play(F, buf) {
     const t = F / sr;
-    if (t < ctx.currentTime + 0.003) return null;
+    if (!ctx || t < ctx.currentTime + 0.003) return null;
     const b = ctx.createBuffer(1, buf.length, sr); b.getChannelData(0).set(buf);
     const s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination); s.start(t);
     return F;
@@ -553,58 +616,33 @@ const io = {
     if (type === 'log') return log(d);
     if (type === 'test') {
       $('testOut').textContent = d ? `Heard itself ${d.ratio > 20 ? 'clearly' : 'weakly'} (strength ${d.ratio.toFixed(0)}), loop delay ${d.ms.toFixed(0)} ms.` : "Didn't hear itself. Turn media volume up, or try mid pitch.";
-      if (d) log(`Self-test: strength ${d.ratio.toFixed(0)}, loop delay ${d.ms.toFixed(0)} ms.`); else log("Self-test: didn't hear itself.");
+      log(d ? `Self-test: strength ${d.ratio.toFixed(0)}, loop delay ${d.ms.toFixed(0)} ms.` : "Self-test: didn't hear itself.");
+      if (testing) { testing = false; offWhenDone(); }
       return;
     }
     if (type === 'replied') {
+      lastActivity = Date.now();
       $('aCard').hidden = true; lastA = null; lastX = null; $('calAdd').disabled = true;
-      hero('This phone is B', 'Replying', `Timing sent back by sound. Backup number, only if A asks: ${(d.median * 1000).toFixed(3)}`);
-      setStatus('Listening', true);
+      hero('This phone is listening', 'Replying', `Timing sent back by sound. Backup number, only if the other phone asks: ${(d.median * 1000).toFixed(3)}`);
       return;
     }
-    if (type === 'progress') {
-      if (!d.round) { setStatus('Measuring', true); hero('Distance', '…', 'Pinging. Hold both phones still.'); return; }
-      setStatus(`Ping ${d.round}`, true);
-      if (d.x != null) { const f = DSP.fit(st.pts, temp()); hero('Distance', (f.a * d.x + f.b).toFixed(3) + ' m', `Checking… ${d.n} repl${d.n === 1 ? 'y' : 'ies'} so far`); }
-      return;
-    }
-    if (type === 'result') return result(d);
     if (type === 'remote') {
+      lastActivity = Date.now();
       $('aCard').hidden = true; lastA = null; lastX = null; $('calAdd').disabled = true;
       hero('Measured by the other phone', (d.mm / 1000).toFixed(3) + ' m', `±${Math.max(d.pmMm / 10, 0.1).toFixed(1)} cm ping-to-ping · ${d.cal ? 'calibrated' : 'not calibrated'} on that phone`);
       log(`Received the other phone's result: ${(d.mm / 1000).toFixed(3)} m.`);
       return;
     }
+    if (type === 'progress') {
+      if (!d.round) { hero('Distance', '…', 'Pinging. Hold both phones still.'); return; }
+      if (!d.n) { render('Waiting'); hero('Distance', '…', 'Pinging until the other phone answers. Tap Listen on it if you haven\'t.'); return; }
+      render(`Ping ${d.round}`);
+      if (d.x != null) { const f = DSP.fit(st.pts, temp()); hero('Distance', (f.a * d.x + f.b).toFixed(3) + ' m', `Checking… ${d.n} repl${d.n === 1 ? 'y' : 'ies'} so far`); }
+      return;
+    }
+    if (type === 'result') return result(d);
   },
 };
-
-function newPhone() {
-  if (DSP.MODES[st.mode].f1 > sr * 0.45) { st.mode = 'mid'; $('mode').value = 'mid'; log('Sample rate too low for high pitch; using mid.'); }
-  phone = new DSP.Phone(sr, st.mode, io);
-  setTimeout(() => phone.selfTest(), 300);
-}
-
-async function start() {
-  if (starting) return; starting = true;
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
-    ctx = new AudioContext({ latencyHint: 'interactive' }); sr = ctx.sampleRate;
-    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
-    const node = new AudioWorkletNode(ctx, 'cap', { numberOfInputs: 1, numberOfOutputs: 1 });
-    const mute = ctx.createGain(); mute.gain.value = 0;
-    ctx.createMediaStreamSource(stream).connect(node); node.connect(mute).connect(ctx.destination);
-    await ctx.resume();
-    newPhone();
-    node.port.onmessage = e => phone.onAudio(e.data.f, e.data.d);
-    $('startBox').hidden = true; $('runBox').hidden = false; $('testBtn').disabled = false;
-    setStatus('Listening', true); hero('Distance', '—', 'Listening. Tap Measure on one phone.');
-    log(`Started at ${sr} Hz, ${st.mode} pitch.`);
-    keepAwake();
-  } catch (e) { starting = false; $('distSub').textContent = 'Could not start: ' + e.message + '. The page must be opened from an https address.'; log('Start failed: ' + e); }
-}
-
-async function keepAwake() { try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ctx) { keepAwake(); ctx.resume(); } });
 
 function show(x, spread, note) {
   const f = DSP.fit(st.pts, temp()), d = f.a * x + f.b, pm = Math.max(f.a * spread / 4, 0.001);
@@ -614,26 +652,29 @@ function show(x, spread, note) {
 }
 
 function result(r) {
-  $('measureBtn').disabled = false; setStatus('Listening', true);
-  log(`Measured: ${r.n} of ${r.rounds} pings answered` + (r.bCount ? `, B's timing from ${r.bCount}` : '') + (r.stray ? `, ${r.stray} stray chirps` : ''));
+  measuring = false; render();
+  log(`Measured: ${r.n} of ${r.rounds} pings answered` + (r.bCount ? `, other phone's timing from ${r.bCount}` : '') + (r.stray ? `, ${r.stray} stray chirps` : ''));
   lastX = null; $('calAdd').disabled = true;
   if (r.x != null) {
     $('aCard').hidden = true; lastA = null;
-    if (r.x <= 0 || r.x > 0.5) { hero('Distance', '—', "Readings didn't make sense. Try again."); return; }
+    if (r.x <= 0 || r.x > 0.5) { hero('Distance', '—', "Readings didn't make sense. Try again."); return offWhenDone(); }
     const out = show(r.x, r.spread, r.spread * 1e6 > 40 ? 'readings varied, consider measuring again' : '');
-    if (phone.sendResult(out) == null) log("Couldn't send the result to the other phone.");
-    return;
+    const F = phone && phone.sendResult(out);
+    if (F == null) log("Couldn't send the result to the other phone.");
+    return offWhenDone(F == null ? null : F + phone.lenReply);
   }
   if (r.dA != null) {
     lastA = { dA: r.dA, n: r.n, spread: r.spreadA };
     $('aCard').hidden = false; $('bNum').value = '';
     $('aInfo').textContent = `${(r.dA * 1000).toFixed(3)} ms from ${r.n} ping${r.n > 1 ? 's' : ''}`;
-    hero('Distance', '?', "Type the backup number from the other phone below.");
-    $('aMsg').textContent = ''; return;
+    hero('Distance', '?', 'Type the backup number from the other phone below.');
+    $('aMsg').textContent = '';
+    return offWhenDone();
   }
   hero('Distance', '—', r.why === 'deaf' ? "This phone couldn't hear its own pings. Turn media volume up."
     : r.stray ? 'Other chirps got in the way. Did both phones tap Measure? Try again.'
-    : 'No reply heard. Check the other phone is started, in the same pitch mode, with volume up, and nearer.');
+    : 'No reply after a minute. Is the other phone on Listen, in the same pitch mode, with volume up, and close enough?');
+  offWhenDone();
 }
 
 function manual() {
@@ -652,15 +693,36 @@ function renderCal() {
 }
 const redisplay = () => { if (lastX != null) show(lastX, lastSpread); };
 
-$('startBtn').onclick = start;
-$('measureBtn').onclick = () => {
-  if (!phone) return;
-  if (!phone.measure()) { log('Busy; try again in a moment.'); return; }
-  $('measureBtn').disabled = true; $('aCard').hidden = true; lastA = null; lastX = null; $('calAdd').disabled = true;
+// ---------- Buttons ----------
+$('measureBtn').onclick = async () => {
+  if (measuring) {
+    if (phone) phone.cancel();
+    measuring = false; render(); hero('Distance', '—', 'Measurement cancelled.'); log('Measurement cancelled.'); offWhenDone(); return;
+  }
+  measuring = true; render(); $('aCard').hidden = true; lastA = null; lastX = null; $('calAdd').disabled = true;
+  hero('Distance', '…', 'Turning the microphone on…');
+  if (!(await audioOn())) { measuring = false; render(); return; }
+  if (!phone.measure()) { measuring = false; render(); log('Busy replying; try again in a moment.'); offWhenDone(); return; }
+  render();
+};
+$('listenBtn').onclick = async () => {
+  if (listening) { listening = false; render(); if (!measuring) audioOff(); hero('Distance', '—', 'Stopped listening.'); return; }
+  if (!(await audioOn())) return;
+  listening = true; lastActivity = Date.now(); render();
+  hero('This phone is listening', 'Ready', 'Waiting for the other phone to tap Measure. It will reply by itself.');
 };
 $('bNum').oninput = manual;
-$('testBtn').onclick = () => { if (!phone || phone.meas) return; phone.selfTest(); $('testOut').textContent = 'Listening for itself…'; };
-$('mode').onchange = () => { st.mode = $('mode').value; save(); if (ctx) { newPhone(); $('measureBtn').disabled = false; log('Switched to ' + st.mode + ' pitch.'); } };
+$('testBtn').onclick = async () => {
+  if (measuring || testing) return;
+  const wasOn = !!ctx;
+  if (!(await audioOn())) return;
+  testing = !wasOn; $('testOut').textContent = 'Listening for itself…';
+  setTimeout(() => phone && phone.selfTest(), wasOn ? 0 : 300);
+};
+$('mode').onchange = () => {
+  st.mode = $('mode').value; save();
+  if (ctx) { newPhone(); measuring = false; render(); log('Switched to ' + st.mode + ' pitch.'); }
+};
 $('temp').oninput = () => { st.T = temp(); save(); renderCal(); redisplay(); };
 $('calAdd').onclick = () => {
   const d = parseFloat($('known').value.replace(',', '.'));
@@ -668,7 +730,13 @@ $('calAdd').onclick = () => {
   st.pts.push({ x: lastX, d, T: temp() }); save(); renderCal(); redisplay();
 };
 $('calClear').onclick = () => { st.pts = []; save(); renderCal(); redisplay(); };
-renderCal();
+
+// The tool can't work in the background, so the mic goes off whenever the page is hidden.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && ctx) audioOff('Microphone turned off when you left the page.'); });
+addEventListener('pagehide', () => audioOff());
+setInterval(() => { if (listening && !measuring && Date.now() - lastActivity > IDLE_MIN * 60000) audioOff(`Stopped listening after ${IDLE_MIN} minutes without a measurement.`); }, 30000);
+
+renderCal(); render();
 }
 </script>
 </body>
