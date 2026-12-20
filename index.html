@@ -53,7 +53,7 @@ h1{font-size:32px;line-height:1.05;margin:8px 0}
 
 <section id="controls">
   <button class="main" id="measureBtn">Measure</button>
-  <button id="listenBtn" style="width:100%;margin-top:12px">Listen (be the other phone)</button>
+  <button id="listenBtn" style="width:100%;margin-top:12px">Listen and reply</button>
   <p class="small">On one phone tap Listen, on the other tap Measure, in either order: Measure keeps pinging for up to a minute until it's answered. Both phones in the same pitch mode, media volume up, no Bluetooth headphones. The microphone is only on while measuring or listening, and turns off when you leave this page.</p>
 
   <style>.card{border:2px solid var(--line);border-radius:16px;padding:16px;margin-top:16px}.card .big{font-size:40px;font-weight:700;line-height:1.1;overflow-wrap:anywhere}</style>
@@ -81,6 +81,9 @@ h1{font-size:32px;line-height:1.05;margin:8px 0}
     <summary>Settings</summary>
     <label for="mode">Chirp pitch (both phones must match)</label>
     <select id="mode"><option value="high">High, 15–19 kHz (quieter)</option><option value="mid">Mid, 3–8 kHz (more range, more robust)</option></select>
+    <label for="prec">Precision</label>
+    <select id="prec"><option value="hand">Handheld: readings agree within about 1 cm</option><option value="rest">Resting on a surface: within about 5 mm</option></select>
+    <p class="small">Handheld allows for small hand movements. For the finest readings, rest both phones on something solid and use Resting.</p>
     <label for="temp">Air temperature (°C)</label>
     <input id="temp" inputmode="decimal" value="15">
     <p class="small">Temperature sets the speed of sound until you calibrate with two lengths. Each 1 °C error is about 0.17% of the distance.</p>
@@ -93,8 +96,8 @@ h1{font-size:32px;line-height:1.05;margin:8px 0}
     <ol class="small">
       <li>Open the page on both phones. Same pitch mode on both.</li>
       <li>On the phone at the far point, tap Listen. Its mic stays on, waiting to reply.</li>
-      <li>Hold the phones at the two points, bottom edges (speaker and mic end) facing each other, clear line between them. Hold still.</li>
-      <li>On the other phone, tap Measure. It pings, the listening phone replies with its timing sent back in the sound, and both phones show the distance. Usually 3 pings, about 4 seconds; more if readings disagree.</li>
+      <li>Hold the phones at the two points, bottom edges (speaker and mic end) facing each other, clear line between them. Keep them as still as you can, or rest them on something.</li>
+      <li>On the other phone, tap Measure. It pings, the listening phone replies with its timing sent back in the sound, and both phones show the distance. Usually 3 or 4 pings, about 5 seconds; more if readings disagree.</li>
       <li>If the sound data doesn't get through, the measuring phone asks for the backup number shown on the listening phone. Type it in.</li>
       <li>Calibrate once per site with a taped length, holding the phones the same way you will in use.</li>
     </ol>
@@ -185,29 +188,26 @@ const DSP = (() => {
   }
 
   // ---------- Framing ----------
-  // Every transmission: timing chirp, short gap, marker symbol, then payload symbols (replies only).
+  // Every transmission: timing chirp, short gap, marker symbol, then 6 payload symbols (replies and results).
+  // Payload = 26 data bits + CRC-16 = 42 bits = 6 symbols of 7 bits.
   const MARK = { PING: 0x2b, REPLY: 0x56, TEST: 0x71, RESULT: 0x1c };
-  const NPAY = 7;                // 49 bits: count 3, median gap 21 (µs), spread 6 (µs), spare 3, CRC-16
+  const NPAY = 6, BODY = 26;
   function crc16(bits) {
     let c = 0xffff;
     for (const b of bits) { const top = (c >> 15) & 1; c = (c << 1) & 0xffff; if (top ^ b) c ^= 0x1021; }
     return c;
   }
-  const toBits = (v, n) => [...Array(n)].map((_, i) => (v >> (n - 1 - i)) & 1);
+  const toBits = (v, n) => [...Array(n)].map((_, i) => Math.floor(v / 2 ** (n - 1 - i)) % 2);
   const fromBits = b => b.reduce((v, x) => v * 2 + x, 0);
-  function encodePayload({ count, medianUs, spreadUs }) {
-    const bits = [...toBits(Math.min(count, 7), 3), ...toBits(Math.max(0, Math.min(Math.round(medianUs), (1 << 21) - 1)), 21), ...toBits(Math.max(0, Math.min(Math.round(spreadUs), 63)), 6), 0, 0, 0];
-    bits.push(...toBits(crc16(bits), 16));
-    return [...Array(NPAY)].map((_, i) => fromBits(bits.slice(i * SF, i * SF + SF)));
-  }
-  // The finished distance, sent from A to B in the same 49-bit frame: mm 21 bits, ± mm 6 bits, flags 3 bits.
-  const encodeResult = ({ mm, pmMm, cal }) => encodePayload({ count: cal ? 1 : 0, medianUs: Math.max(0, mm), spreadUs: pmMm });
-  function decodeResult(syms) { const p = decodePayload(syms); return p && { mm: p.medianUs, pmMm: p.spreadUs, cal: !!(p.count & 1) }; }
-  function decodePayload(syms) {
-    const bits = syms.flatMap(s => toBits(s, SF)), body = bits.slice(0, 33);
-    if (crc16(body) !== fromBits(bits.slice(33, 49))) return null;
-    return { count: fromBits(body.slice(0, 3)), medianUs: fromBits(body.slice(3, 24)), spreadUs: fromBits(body.slice(24, 30)) };
-  }
+  const clampInt = (v, n) => Math.max(0, Math.min(Math.round(v), 2 ** n - 1));
+  function pack(body) { const bits = [...body, ...toBits(crc16(body), 16)]; return [...Array(NPAY)].map((_, i) => fromBits(bits.slice(i * SF, i * SF + SF))); }
+  function unpack(syms) { const bits = syms.flatMap(s => toBits(s, SF)), body = bits.slice(0, BODY); return crc16(body) === fromBits(bits.slice(BODY, BODY + 16)) ? body : null; }
+  // Reply: this reply's number (0-15), and the gap the replying phone measured on its PREVIOUS reply (µs), if it heard it.
+  const encodeReply = ({ ctr, dB }) => pack([...toBits(ctr & 15, 4), dB != null ? 1 : 0, ...toBits(dB != null ? clampInt(dB * 1e6, 21) : 0, 21)]);
+  function decodeReply(syms) { const b = unpack(syms); return b && { ctr: fromBits(b.slice(0, 4)), dB: b[4] ? fromBits(b.slice(5, 26)) / 1e6 : null }; }
+  // Result: distance in mm (20 bits), ± in mm (5 bits), calibrated flag.
+  const encodeResult = ({ mm, pmMm, cal }) => pack([...toBits(clampInt(mm, 20), 20), ...toBits(clampInt(pmMm, 5), 5), cal ? 1 : 0]);
+  function decodeResult(syms) { const b = unpack(syms); return b && { mm: fromBits(b.slice(0, 20)), pmMm: fromBits(b.slice(20, 25)), cal: !!b[25] }; }
 
   // ---------- Streaming chirp detector ----------
   class Correlator {
@@ -226,7 +226,7 @@ const DSP = (() => {
       fft(Xr, Xi, false);
       for (let i = 0; i < N; i++) { const a = Xr[i], b = Xi[i], c = Tr[i], d = Ti[i]; Xr[i] = a * c + b * d; Xi[i] = b * c - a * d; }
       fft(Xr, Xi, true);
-      const n = x.length, env = new Float32Array(n);
+      const n = x.length; if (!this.env || this.env.length !== n) this.env = new Float32Array(n); const env = this.env;
       for (let k = 0; k < n; k++) env[k] = Math.hypot(Xr[k], Xi[k]) / N;
       return env;
     }
@@ -323,11 +323,16 @@ const DSP = (() => {
   // All timing is in this phone's audio frames (mic sample count). io.play(frame, samples) must
   // schedule playback and return the frame actually used; io.clock() returns the current frame;
   // io.event(type, data) updates the screen.
-  const P = { D: 0.3, MIN: 3, MAX: 6, TOL: 40e-6, GAP: 0.08, WAIT: 60 };  // WAIT: seconds to keep pinging until the other phone answers
+  //
+  // Each ping is answered by a reply that leaves exactly D after the ping was heard. The replying phone times
+  // the gap between hearing the ping and hearing its own reply, and sends that gap inside its NEXT reply,
+  // tagged with a reply number. The measuring phone pairs it with that exact ping, so every distance estimate
+  // uses two gaps from the same moment, and drift in either phone's audio delay between pings can't mix in.
+  const P = { D: 0.45, MINPAIRS: 2, MAXREPLIES: 7, TOLX: 15e-6, GAP: 0.08, WAIT: 60, OWN: 0.5 };
   class Phone {
-    constructor(sr, mode, io) {
+    constructor(sr, mode, io, opts = {}) {
       const m = MODES[mode];
-      this.sr = sr; this.io = io;
+      this.sr = sr; this.io = io; this.tolX = opts.tolX || P.TOLX;
       this.chirp = makeChirp(sr, m.f0, m.f1); this.sym = makeSymbols(sr, m.f0, m.f1);
       this.det = new StreamDetector(this.chirp);
       const Lp = this.chirp.re.length, Ls = this.sym.Ls;
@@ -335,9 +340,10 @@ const DSP = (() => {
       this.dataAt = Lp + this.g0;                       // first symbol offset from chirp start
       this.lenPing = this.dataAt + Ls;
       this.lenReply = this.dataAt + (1 + NPAY) * this.step;
-      this.rt = null; this.rts = [];                     // own speaker-to-mic loop delay (frames)
       this.ownQ = []; this.blanks = []; this.decQ = [];
-      this.pending = null; this.group = null; this.meas = null;
+      this.pending = null; this.meas = null;
+      this.ctr = 0; this.prevDB = null;                  // replying side: reply number, gap from previous reply
+      this.lastResult = null;
     }
     now() { return this.io.clock ? Math.max(this.io.clock(), this.det.wf || 0) : this.det.wf; }
     build(marker, payload, delta = 0) {
@@ -355,18 +361,26 @@ const DSP = (() => {
       const F = Math.floor(at), buf = this.build(marker, payload, exact ? at - F : 0);
       const f = this.io.play(F, buf);
       if (f == null) return null;
-      this.ownQ.push({ ...q, sched: f + (exact ? at - F : 0), len: buf.length });
-      return f;
+      const sched = f + (exact ? at - F : 0);
+      this.ownQ.push({ ...q, sched, len: buf.length });
+      return sched;
     }
-    // A sends the finished distance once so B can show it too.
-    sendResult(res) { return this.send(this.now() + 0.05 * this.sr, MARK.RESULT, encodeResult(res), { kind: 'result' }); }
+    // A sends the finished distance twice, so B gets it even if one copy is lost.
+    sendResult(res) {
+      const pay = encodeResult(res), sr = this.sr;
+      const f1 = this.send(this.now() + 0.15 * sr, MARK.RESULT, pay, { kind: 'result' });
+      if (f1 == null) return null;
+      const f2 = this.send(f1 + this.lenReply + 0.1 * sr, MARK.RESULT, pay, { kind: 'result' });
+      return (f2 ?? f1) + this.lenReply;
+    }
     selfTest() { this.send(this.now() + 0.1 * this.sr, MARK.TEST, null, { kind: 'test' }); }
     measure() {
       if (this.meas || this.pending) return false;
-      this.meas = { rounds: [], b: null, stray: 0, nextAt: this.now() + 0.1 * this.sr, t0: this.now() };
+      this.meas = { rounds: [], stray: 0, nextAt: this.now() + 0.1 * this.sr, t0: this.now() };
       this.io.event('progress', { round: 0 });
       return true;
     }
+    cancel() { this.meas = null; }
     onAudio(frame, data) {
       for (const d of this.det.push(frame, data)) this.onDet(d);
       this.runDecodes(); this.tick();
@@ -375,11 +389,10 @@ const DSP = (() => {
     onDet(d) {
       const sr = this.sr;
       this.blanks = this.blanks.filter(b => b[1] > d.frame - sr);
-      // Own transmission heard by own mic?
-      const q = this.ownQ.find(q => this.rt != null ? Math.abs(d.frame - q.sched - this.rt) < 0.04 * sr : d.frame > q.sched - 0.05 * sr && d.frame < q.sched + 0.6 * sr);
+      // Own transmission heard by own mic? It is the first chirp heard shortly after we sent it.
+      const q = this.ownQ.find(q => d.frame > q.sched - 0.05 * sr && d.frame < q.sched + P.OWN * sr);
       if (q) {
         this.ownQ.splice(this.ownQ.indexOf(q), 1);
-        this.rts.push(d.frame - q.sched); if (this.rts.length > 7) this.rts.shift(); this.rt = median(this.rts);
         this.blanks.push([d.frame + 0.02 * sr, d.frame + q.len + 0.03 * sr]);
         return this.ownHeard(q, d);
       }
@@ -393,19 +406,15 @@ const DSP = (() => {
         } else { m.stray++; }
         return;
       }
-      if (!this.pending) this.decQ.push({ f: d.frame, kind: 'listen' });
+      this.decQ.push({ f: d.frame, kind: 'listen', ratio: d.ratio });
     }
     ownHeard(q, d) {
       const sr = this.sr;
       if (q.kind === 'test') return this.io.event('test', { ratio: d.ratio, ms: (d.frame - q.sched) / sr * 1000 });
       if (q.kind === 'ping' && this.meas) { q.round.own = d.frame; return; }
-      if (q.kind === 'reply' && this.pending) {
-        const inF = this.pending.inF; this.pending = null;
-        if (!this.group || inF - this.group.last > 20 * sr) this.group = { deltas: [] };
-        this.group.last = inF; this.group.deltas.push((d.frame - inF) / sr);
-        if (this.group.deltas.length > 7) this.group.deltas.shift();
-        const g = this.group.deltas;
-        this.io.event('replied', { median: median(g), n: g.length, spread: spread(g) });
+      if (q.kind === 'reply' && this.pending && this.pending.sched === q.sched) {
+        this.prevDB = (d.frame - this.pending.inF) / sr; this.pending = null;
+        this.io.event('replied', { dB: this.prevDB });
       }
     }
     readSyms(f, n) {
@@ -418,8 +427,7 @@ const DSP = (() => {
       return out;
     }
     runDecodes() {
-      const wf = this.det.wf, sr = this.sr;
-      const add = [];
+      const wf = this.det.wf, sr = this.sr, add = [];
       this.decQ = this.decQ.filter(q => {
         const n = q.kind === 'listen' ? 1 : 1 + NPAY;
         if (wf < q.f + this.dataAt + n * this.step + 64) return true;   // not all received yet
@@ -428,46 +436,57 @@ const DSP = (() => {
         const isMark = k => s[0].k === k && s[0].conf > 1.5;
         if (q.kind === 'result') {
           const r = decodeResult(s.slice(1).map(x => x.k));
-          if (r) this.io.event('remote', r); else this.io.event('log', "The other phone's result didn't come through cleanly.");
+          if (!r) { this.io.event('log', "A result came in but didn't read cleanly."); return false; }
+          const L = this.lastResult;
+          if (!(L && L.mm === r.mm && q.f - L.f < 3 * sr)) this.io.event('remote', r);   // ignore the second copy
+          this.lastResult = { mm: r.mm, f: q.f };
           return false;
         }
         if (q.kind === 'listen') {
+          if (this.meas) return false;
           if (isMark(MARK.RESULT)) { add.push({ f: q.f, kind: 'result' }); return false; }
-          if (isMark(MARK.PING) && !this.pending && !this.meas) {
-            const g = this.group && q.f - this.group.last < 20 * sr ? this.group.deltas : [];
-            const pay = encodePayload({ count: g.length, medianUs: g.length ? median(g) * 1e6 : 0, spreadUs: spread(g) * 1e6 });
-            // Reply exactly D after hearing the ping, so this phone's gap is the same every time.
-            const at = this.send(q.f + P.D * sr, MARK.REPLY, pay, { kind: 'reply' }, true);
-            if (at == null) this.io.event('log', 'Heard a ping too late to reply on time; skipped.');
-            else this.pending = { inF: q.f, sched: at };
-          }
+          if (!isMark(MARK.PING)) { if (!isMark(MARK.REPLY) && !isMark(MARK.TEST)) this.io.event('log', `Heard a chirp (strength ${q.ratio.toFixed(0)}) but couldn't read its tag.`); return false; }
+          if (this.pending) { this.io.event('log', 'Heard a ping while still replying to the last one; skipped.'); return false; }
+          // Reply exactly D after hearing the ping, carrying the gap measured on our previous reply.
+          const pay = encodeReply({ ctr: this.ctr, dB: this.prevDB });
+          const at = this.send(q.f + P.D * sr, MARK.REPLY, pay, { kind: 'reply' }, true);
+          if (at == null) { this.io.event('log', 'Heard a ping too late to reply on time; skipped.'); return false; }
+          this.pending = { inF: q.f, sched: at };
+          this.ctr = (this.ctr + 1) & 15; this.prevDB = null;
+          this.io.event('log', `Ping heard (strength ${q.ratio.toFixed(0)}); replying.`);
           return false;
         }
         // A reply to our ping.
         const m = this.meas, r = q.round; if (!m) return false;
         r.checking = false;
-        const pay = decodePayload(s.slice(1).map(x => x.k));
+        const pay = decodeReply(s.slice(1).map(x => x.k));
         if (!isMark(MARK.REPLY) && !pay) { m.stray++; this.io.event('log', 'Ignored a chirp that was not a reply.'); return false; }
-        r.reply = q.f; r.ratio = q.ratio; r.done = true; m.nextAt = wf + P.GAP * sr;
-        if (pay && pay.count > 0) m.b = pay;
-        else if (!pay) this.io.event('log', `Ping ${m.rounds.length}: reply heard, data garbled.`);
+        r.reply = q.f; r.done = true; m.nextAt = wf + P.GAP * sr;
+        const i = m.rounds.indexOf(r);
+        if (pay) {
+          r.ctr = pay.ctr;
+          // The gap inside this reply belongs to the other phone's previous reply: our previous ping.
+          const prev = m.rounds[i - 1];
+          if (pay.dB != null && prev && prev.reply != null && (prev.ctr == null || prev.ctr === ((pay.ctr + 15) & 15))) prev.dB = pay.dB;
+        }
+        this.io.event('log', `Ping ${i + 1}: reply heard (strength ${q.ratio.toFixed(0)})` + (pay ? '' : ', data garbled') + '.');
         this.progress();
         return false;
       }).concat(add);
     }
-    gaps() { return this.meas.rounds.filter(r => r.own != null && r.reply != null).map(r => (r.reply - r.own) / this.sr); }
+    answered() { return this.meas.rounds.filter(r => r.own != null && r.reply != null); }
+    xs() { return this.answered().filter(r => r.dB != null).map(r => ((r.reply - r.own) / this.sr - r.dB) / 2); }
     progress() {
-      const m = this.meas, g = this.gaps(), ev = { round: m.rounds.length, max: P.MAX, n: g.length };
-      if (m.b && g.length) { ev.x = (median(g) - m.b.medianUs / 1e6) / 2; ev.spread = Math.max(spread(g), m.b.spreadUs / 1e6); }
+      const m = this.meas, xs = this.xs(), ev = { round: m.rounds.length, n: this.answered().length, pairs: xs.length };
+      if (xs.length) { ev.x = median(xs); ev.spreadX = spread(xs); }
       this.io.event('progress', ev);
     }
     tick() {
       const m = this.meas, sr = this.sr, wf = this.det.wf;
-      // Drop own transmissions never heard (volume too low).
+      // Forget own transmissions never heard (volume too low).
       this.ownQ = this.ownQ.filter(q => {
         if (wf < q.sched + 1.0 * sr) return true;
-        this.rt = null; this.rts = [];
-        if (q.kind === 'reply') { this.pending = null; this.io.event('log', "Didn't hear own reply; turn volume up."); }
+        if (q.kind === 'reply' && this.pending && this.pending.sched === q.sched) { this.pending = null; this.io.event('log', "Didn't hear own reply; turn volume up."); }
         if (q.kind === 'test') this.io.event('test', null);
         if (q.kind === 'ping' && this.meas) q.round.lost = true;
         return false;
@@ -488,28 +507,26 @@ const DSP = (() => {
       if (round.sched == null) { m.nextAt = wf + 0.05 * sr; return; }
       m.rounds.push(round); this.progress();
     }
-    cancel() { this.meas = null; }
     verdict() {
-      const m = this.meas, R = m.rounds.length, g = this.gaps();
+      const m = this.meas, R = m.rounds.length, n = this.answered().length, xs = this.xs();
       // Two pings in a row this phone couldn't hear itself: volume too low.
       if (R >= 2 && m.rounds[R - 1].own == null && m.rounds[R - 2].own == null) return 'deaf';
       // Keep pinging until the other phone answers, so it doesn't matter which phone is tapped first.
-      if (!g.length) return this.det.wf - m.t0 > P.WAIT * this.sr ? 'silent' : null;
-      const n = R - m.rounds.findIndex(r => r.reply != null);   // pings since the first answer
-      if (n >= P.MIN && g.length >= 3 && m.b && m.b.count >= 2 && spread(g) <= P.TOL && m.b.spreadUs / 1e6 <= P.TOL) return 'ok';
-      if (n >= P.MAX) return 'ok';
+      if (!n) return this.det.wf - m.t0 > P.WAIT * this.sr ? 'silent' : null;
+      if (xs.length >= P.MINPAIRS && spread(xs) <= this.tolX) return 'ok';
+      if (n >= P.MAXREPLIES) return 'ok';
       return null;
     }
     finish(why) {
-      const m = this.meas, g = this.gaps(); this.meas = null;
-      const res = { why, n: g.length, rounds: m.rounds.length, stray: m.stray };
-      if (g.length) { res.dA = median(g); res.spreadA = spread(g); }
-      if (g.length && m.b) { res.x = (res.dA - m.b.medianUs / 1e6) / 2; res.spread = Math.max(res.spreadA, m.b.spreadUs / 1e6); res.bCount = m.b.count; }
+      const m = this.meas, a = this.answered(), xs = this.xs(); this.meas = null;
+      const res = { why, n: a.length, pairs: xs.length, rounds: m.rounds.length, stray: m.stray };
+      if (xs.length) { res.x = median(xs); res.spreadX = spread(xs); }
+      else if (a.length) { const last = a[a.length - 1]; res.dA = (last.reply - last.own) / this.sr; }
       this.io.event('result', res);
     }
   }
 
-  return { fft, makeChirp, makeSymbols, demod, encodePayload, decodePayload, encodeResult, decodeResult, crc16, Correlator, StreamDetector, Phone, MODES, DUR, MARK, NPAY, P, sos, median, spread, fit };
+  return { fft, makeChirp, makeSymbols, demod, encodeReply, decodeReply, encodeResult, decodeResult, crc16, Correlator, StreamDetector, Phone, MODES, DUR, MARK, NPAY, P, sos, median, spread, fit };
 })();
 // DSP-END
 
@@ -524,10 +541,11 @@ let lastA = null;          // manual fallback: {dA, n, spread}
 let lastX = null;          // last half round-trip (s), for calibration
 let lastSpread = 0;
 const IDLE_MIN = 10;       // listening turns itself off after this many idle minutes
-let st = { mode: 'high', T: 15, pts: [] };
+let st = { mode: 'high', T: 15, pts: [], prec: 'hand' };
+const TOLX = { hand: 30e-6, rest: 15e-6 };   // allowed disagreement between readings (half round trip): ~1 cm, ~5 mm
 try { Object.assign(st, JSON.parse(localStorage.getItem('chirpdist.v1') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('chirpdist.v1', JSON.stringify(st)); } catch (e) {} };
-$('mode').value = st.mode; $('temp').value = st.T;
+$('mode').value = st.mode; $('temp').value = st.T; $('prec').value = st.prec;
 
 const log = s => { const el = $('log'); el.textContent = (new Date().toLocaleTimeString() + '  ' + s + '\n' + el.textContent).slice(0, 6000); };
 const temp = () => { const v = parseFloat($('temp').value); return isFinite(v) ? v : 15; };
@@ -538,7 +556,9 @@ function render(statusText) {
   s.textContent = statusText || (measuring ? 'Measuring' : listening ? 'Listening' : ctx ? 'On' : 'Off');
   s.classList.toggle('on', !!(measuring || listening));
   $('measureBtn').textContent = measuring ? 'Cancel' : 'Measure';
-  $('listenBtn').textContent = listening ? 'Stop listening' : 'Listen (be the other phone)';
+  $('measureBtn').disabled = listening;     // one role at a time
+  $('listenBtn').disabled = measuring;
+  $('listenBtn').textContent = listening ? 'Stop listening' : 'Listen and reply';
 }
 
 // ---------- Audio on/off ----------
@@ -599,7 +619,7 @@ async function keepAwake() { try { wake = await navigator.wakeLock.request('scre
 
 function newPhone() {
   if (DSP.MODES[st.mode].f1 > sr * 0.45) { st.mode = 'mid'; $('mode').value = 'mid'; log('Sample rate too low for high pitch; using mid.'); }
-  phone = new DSP.Phone(sr, st.mode, io);
+  phone = new DSP.Phone(sr, st.mode, io, { tolX: TOLX[st.prec] || TOLX.hand });
 }
 
 // ---------- Events from the measuring logic ----------
@@ -623,7 +643,7 @@ const io = {
     if (type === 'replied') {
       lastActivity = Date.now();
       $('aCard').hidden = true; lastA = null; lastX = null; $('calAdd').disabled = true;
-      hero('This phone is listening', 'Replying', `Timing sent back by sound. Backup number, only if the other phone asks: ${(d.median * 1000).toFixed(3)}`);
+      hero('This phone is listening', 'Replying', `Timing sent back by sound. Backup number, only if the other phone asks: ${(d.dB * 1000).toFixed(3)}`);
       return;
     }
     if (type === 'remote') {
@@ -637,36 +657,37 @@ const io = {
       if (!d.round) { hero('Distance', '…', 'Pinging. Hold both phones still.'); return; }
       if (!d.n) { render('Waiting'); hero('Distance', '…', 'Pinging until the other phone answers. Tap Listen on it if you haven\'t.'); return; }
       render(`Ping ${d.round}`);
-      if (d.x != null) { const f = DSP.fit(st.pts, temp()); hero('Distance', (f.a * d.x + f.b).toFixed(3) + ' m', `Checking… ${d.n} repl${d.n === 1 ? 'y' : 'ies'} so far`); }
+      if (d.x != null) { const f = DSP.fit(st.pts, temp()); hero('Distance', (f.a * d.x + f.b).toFixed(3) + ' m', `Checking… ${d.pairs} reading${d.pairs === 1 ? '' : 's'} so far`); }
+      else hero('Distance', '…', 'Other phone answering. Hold still…');
       return;
     }
     if (type === 'result') return result(d);
   },
 };
 
-function show(x, spread, note) {
-  const f = DSP.fit(st.pts, temp()), d = f.a * x + f.b, pm = Math.max(f.a * spread / 4, 0.001);
-  lastX = x; lastSpread = spread; $('calAdd').disabled = false;
+function show(x, spreadX, note) {
+  const f = DSP.fit(st.pts, temp()), d = f.a * x + f.b, pm = Math.max(f.a * spreadX / 2, 0.001);
+  lastX = x; lastSpread = spreadX; $('calAdd').disabled = false;
   hero('Distance', d.toFixed(3) + ' m', `±${(pm * 100).toFixed(1)} cm ping-to-ping · ` + (f.cal ? 'calibrated' : 'not calibrated: expect a few cm offset') + (note ? ' · ' + note : ''));
   return { mm: Math.round(d * 1000), pmMm: Math.round(pm * 1000), cal: !!f.cal };
 }
 
 function result(r) {
   measuring = false; render();
-  log(`Measured: ${r.n} of ${r.rounds} pings answered` + (r.bCount ? `, other phone's timing from ${r.bCount}` : '') + (r.stray ? `, ${r.stray} stray chirps` : ''));
+  log(`Measured: ${r.n} of ${r.rounds} pings answered, ${r.pairs || 0} complete readings` + (r.stray ? `, ${r.stray} stray chirps` : ''));
   lastX = null; $('calAdd').disabled = true;
   if (r.x != null) {
     $('aCard').hidden = true; lastA = null;
     if (r.x <= 0 || r.x > 0.5) { hero('Distance', '—', "Readings didn't make sense. Try again."); return offWhenDone(); }
-    const out = show(r.x, r.spread, r.spread * 1e6 > 40 ? 'readings varied, consider measuring again' : '');
-    const F = phone && phone.sendResult(out);
-    if (F == null) log("Couldn't send the result to the other phone.");
-    return offWhenDone(F == null ? null : F + phone.lenReply);
+    const out = show(r.x, r.spreadX, r.pairs < 2 ? 'only one reading, consider measuring again' : r.spreadX > (TOLX[st.prec] || TOLX.hand) ? 'readings varied, consider measuring again' : '');
+    const end = phone && phone.sendResult(out);
+    if (end == null) log("Couldn't send the result to the other phone.");
+    return offWhenDone(end);
   }
   if (r.dA != null) {
-    lastA = { dA: r.dA, n: r.n, spread: r.spreadA };
+    lastA = { dA: r.dA, n: r.n, spread: 0 };
     $('aCard').hidden = false; $('bNum').value = '';
-    $('aInfo').textContent = `${(r.dA * 1000).toFixed(3)} ms from ${r.n} ping${r.n > 1 ? 's' : ''}`;
+    $('aInfo').textContent = `${(r.dA * 1000).toFixed(3)} ms (last ping)`;
     hero('Distance', '?', 'Type the backup number from the other phone below.');
     $('aMsg').textContent = '';
     return offWhenDone();
@@ -723,6 +744,7 @@ $('mode').onchange = () => {
   st.mode = $('mode').value; save();
   if (ctx) { newPhone(); measuring = false; render(); log('Switched to ' + st.mode + ' pitch.'); }
 };
+$('prec').onchange = () => { st.prec = $('prec').value; save(); if (ctx && !measuring) newPhone(); };
 $('temp').oninput = () => { st.T = temp(); save(); renderCal(); redisplay(); };
 $('calAdd').onclick = () => {
   const d = parseFloat($('known').value.replace(',', '.'));
